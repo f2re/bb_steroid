@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import type { z } from "zod";
+import { z } from "zod";
 import { quick, type Explanation } from "./quick-contract.ts";
 import { buildFileExplanationPrompt, rankRelatedFiles } from "./explain-prompt.ts";
 import { buildSessionExplanationPrompt, representativeFiles } from "./session-prompt.ts";
+import { createBatchReview } from "./batch-review.ts";
+import { MAX_SESSION_DIFFS } from "./session-prompt.ts";
 import type { Change, SessionIndex } from "./contract.ts";
 
 const JOB_PREFIX = "explain:";
@@ -17,6 +19,7 @@ export function registerQuickExplanations(bb: BbPluginApi, dependencies: {
   getFile: History;
   getIndex(threadId: string, signal: AbortSignal): Promise<SessionIndex>;
 }) {
+  const batches = createBatchReview(bb);
   const pending = new Map<string, Promise<Explanation>>();
   const keyFor = (threadId: string, path: string | null) => JOB_PREFIX + threadId + ":" + (path === null ? "session" : digest(path));
 
@@ -60,7 +63,7 @@ export function registerQuickExplanations(bb: BbPluginApi, dependencies: {
       : []).filter(Boolean).slice(0, 4);
   }
 
-  async function sessionPrompt(threadId: string, index: SessionIndex, context: string,
+  async function sessionPrompt(threadId: string, index: SessionIndex, context: string, configuredRules: string,
     messages: Awaited<ReturnType<typeof contextMessages>>,
     environment: { path: string | null; hostId: string | null }, signal: AbortSignal) {
     const selected = representativeFiles(index.files);
@@ -79,7 +82,7 @@ export function registerQuickExplanations(bb: BbPluginApi, dependencies: {
       signal.throwIfAborted();
     }
     return buildSessionExplanationPrompt({
-      index, context, messages, requests: await requests, workspaceRules: await workspaceRules,
+      index, context, configuredRules, messages, requests: await requests, workspaceRules: await workspaceRules,
       histories: histories.map((history, i) => ({ path: selected[i].path, ...history })),
     });
   }
@@ -89,19 +92,43 @@ export function registerQuickExplanations(bb: BbPluginApi, dependencies: {
     const { getFile, getIndex } = dependencies;
     const thread = await bb.sdk.threads.get({ threadId, signal });
     if (!thread.environmentId || thread.visibility !== "visible") throw new Error("Рабочая папка недоступна.");
-    const [environment, history, index, messages] = await Promise.all([
+    const [environment, history, index, messages, configuredRules] = await Promise.all([
       bb.sdk.environments.get({ environmentId: thread.environmentId, signal }),
       path === null ? null : getFile(threadId, path, signal),
       getIndex(threadId, signal),
       contextMessages(threadId, path, signal).catch(() => []),
+      path === null ? bb.sdk.plugins.callRpc({
+        pluginId: "zones-review", method: "scopeForSession", input: {},
+        outputSchema: z.object({ rules: z.string().max(12_000) }), signal,
+      }).then(({ rules }) => rules).catch(() => "") : "",
     ]);
     if (!environment.hostId || !index.files.length) {
       throw new Error("Нет сохранённых правок для разбора.");
     }
 
+    const base = {
+      projectId: thread.projectId,
+      environment: { type: "host", hostId: environment.hostId, workspace: { type: "personal" } },
+      title: path === null ? "Разбор всех правок" : "Объяснение правок",
+      ...(thread.archivedAt === null ? { lifecycleOwnerThreadId: thread.id } : {}),
+      visibility: "hidden",
+      providerId, model,
+      ...(reasoningLevel ? { reasoningLevel } : {}),
+      ...(serviceTier ? { serviceTier } : {}),
+      permissionMode: "accept-edits",
+      pluginMetadata: { sourceThreadId: threadId },
+    } as const;
+    if (path === null && index.files.length >= MAX_SESSION_DIFFS) {
+      const signature = digest(JSON.stringify({ files: index.files, messages, context, configuredRules, providerId, model, reasoningLevel, serviceTier }));
+      return batches.start({
+        key, signature, threadId, model, files: index.files, base,
+        prompt: (files, signal) => sessionPrompt(threadId, { ...index, files }, context, configuredRules, messages, environment, signal),
+      });
+    }
+
     let prompt: string;
     if (path === null) {
-      prompt = await sessionPrompt(threadId, index, context, messages, environment, signal);
+      prompt = await sessionPrompt(threadId, index, context, configuredRules, messages, environment, signal);
     } else {
       if (!history?.changes.length) throw new Error("Нет сохранённых правок этого файла.");
       const related = rankRelatedFiles(path, index.files).slice(0, 22);
@@ -124,16 +151,7 @@ export function registerQuickExplanations(bb: BbPluginApi, dependencies: {
     }
 
     const worker = await bb.sdk.threads.spawn({
-      projectId: thread.projectId,
-      environment: { type: "host", hostId: environment.hostId, workspace: { type: "personal" } },
-      title: path === null ? "Разбор всех правок" : "Объяснение правок",
-      lifecycleOwnerThreadId: thread.id,
-      visibility: "hidden",
-      providerId, model,
-      ...(reasoningLevel ? { reasoningLevel } : {}),
-      ...(serviceTier ? { serviceTier } : {}),
-      permissionMode: "accept-edits",
-      pluginMetadata: { sourceThreadId: threadId },
+      ...base,
       input: [
         { type: "text", mentions: [], visibility: "agent-only", text: prompt },
         { type: "text", mentions: [], text: path === null
@@ -156,6 +174,10 @@ export function registerQuickExplanations(bb: BbPluginApi, dependencies: {
       return work;
     },
     async explanation(input, { experimental_signal: signal }): Promise<Explanation> {
+      if (input.workerId.startsWith("batch-")) {
+        return batches.status(keyFor(input.threadId, input.path), input.workerId)?.result
+          ?? { workerId: input.workerId, model: "", phase: "failed", markdown: null };
+      }
       const job = await bb.storage.kv.get<Job>(keyFor(input.threadId, input.path));
       if (!job || job.workerId !== input.workerId) {
         return { workerId: input.workerId, model: "", phase: "failed", markdown: null };

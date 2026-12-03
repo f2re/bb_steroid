@@ -64,14 +64,14 @@ function ExplanationResult({ threadId, path, initial, retry, openChat, onSettled
     return <p role="alert" className="session-popover-status">Ответ не получен. <button onClick={retry}>Повторить</button></p>;
   }
   if (result.phase === "waiting") {
-    return <p role="status" className="session-popover-status"><Spinner /> Модель разбирает правки…</p>;
+    return <p role="status" className="session-popover-status"><Spinner /> {result.progress ? `Порции ${result.progress.completed} из ${result.progress.total}…` : "Модель разбирает правки…"}</p>;
   }
   return (
     <>
       <div className="session-explanation-text" aria-live="polite"><Markdown content={result.markdown ?? ""} /></div>
       <footer className="session-popover-footer">
         <span>{result.model}</span>
-        <button type="button" onClick={() => openChat(result.workerId)}>Продолжить в чате</button>
+        {result.chatId !== null && <button type="button" onClick={() => openChat(result.chatId ?? result.workerId)}>Продолжить в чате</button>}
       </footer>
     </>
   );

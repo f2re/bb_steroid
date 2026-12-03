@@ -12,10 +12,12 @@ test("session review includes explicit scope, file inventory and patch coverage"
     context: "No deployment changes.",
     messages: [],
     workspaceRules: "Tools require a separate request.",
+    configuredRules: "Operations owns tools/.",
   });
   const actual = JSON.parse(prompt.split("Evidence (JSON):\n")[1]);
   assert.deepEqual(actual.coverage, { observedFiles: 2, listedFiles: 2, filesWithExcerpts: 1, incompleteHistory: true });
   assert.equal(actual.userContext, "No deployment changes.");
+  assert.equal(actual.configuredResponsibilityRules, "Operations owns tools/.");
   assert.equal(actual.files[1].path, "tools/deploy.sh");
   assert.match(prompt, /why the change was made only when the evidence supplies a reason/);
   assert.match(prompt, /A change in another directory.*does not prove a violation/);

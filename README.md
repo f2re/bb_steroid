@@ -8,6 +8,7 @@
 | Комментарии и диктовка по выделенному тексту | [plugins/chat-comments](plugins/chat-comments) |
 | Остатки лимитов Codex, Antigravity и Claude Code в боковой панели | [plugins/provider-rings](plugins/provider-rings) |
 | Файлы сессии, сравнение и чат для объяснений | [plugins/session-files](plugins/session-files) |
+| Автоматическая проверка зон ответственности и Git-история | [plugins/zones-review](plugins/zones-review) |
 | Тема, интерфейс, порядок провайдеров, настройки истории и служб ИИ | [profiles/personal.json](profiles/personal.json) |
 | Версии дополнительных плагинов | [profiles/addons.json](profiles/addons.json) |
 | Шаблоны для избранного BB | [prompts/](prompts/) |

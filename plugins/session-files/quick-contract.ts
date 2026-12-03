@@ -11,6 +11,8 @@ const explanation = z.object({
   model: z.string(),
   phase: z.enum(["waiting", "ready", "failed"]),
   markdown: z.string().nullable(),
+  progress: z.object({ completed: z.number(), total: z.number() }).optional(),
+  chatId: z.string().nullable().optional(),
 });
 
 export const quick = defineRpcContract({

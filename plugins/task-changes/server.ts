@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { hostContract, reportContract, reportTag, reviewSchema, type FileChange, type Report, type Snapshot } from "./contract.ts";
 import { recordedEditPath } from "./snapshot.ts";
@@ -287,7 +288,17 @@ export default function plugin(bb: BbPluginApi) {
       };
       if (!insert.run(thread.id, assistant.id, JSON.stringify(report)).changes) return;
       bb.rpc.experimental_invalidate([reportTag(thread.id, assistant.id)]);
-      await launch(thread, assistant.id, task?.kind === "conversation" ? task.text : "", lastAssistantText, report, disk?.hostId);
+      const taskText = task?.kind === "conversation" ? task.text : "";
+      const audit = bb.sdk.plugins.callRpc({
+        pluginId: "zones-review", method: "enqueue",
+        input: {
+          threadId: thread.id, messageId: assistant.id, happenedAt: completion.createdAt,
+          request: taskText.slice(0, 4000), answer: lastAssistantText.slice(0, 4000),
+        },
+        outputSchema: z.object({ accepted: z.boolean() }),
+        signal: life.signal,
+      }).catch(() => null);
+      await Promise.all([audit, launch(thread, assistant.id, taskText, lastAssistantText, report, disk?.hostId)]);
     } catch (error) {
       if (!life.signal.aborted) bb.log.warn(`Не удалось собрать изменения для ${thread.id}: ${String(error)}`);
     }

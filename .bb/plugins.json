@@ -6,6 +6,7 @@
     {"name": "task-changes", "source": "./plugins/task-changes"},
     {"name": "chat-comments", "source": "./plugins/chat-comments"},
     {"name": "provider-rings", "source": "./plugins/provider-rings"},
-    {"name": "session-files", "source": "./plugins/session-files"}
+    {"name": "session-files", "source": "./plugins/session-files"},
+    {"name": "zones-review", "source": "./plugins/zones-review"}
   ]
 }
