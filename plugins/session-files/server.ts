@@ -5,7 +5,7 @@ import { registerQuickExplanations } from "./quick.ts";
 import { countPatchLines, sumLineCounts, type LineCounts } from "./line-counts.ts";
 
 const STORAGE_PREFIX = "chat:";
-type HistoricalFile = { changes: Change[]; counts: LineCounts | null };
+type HistoricalFile = { changes: Change[]; total: number; counts: LineCounts | null };
 const outsideWorkspace = (path: string) => /^(?:\/|[a-z]:\/)/i.test(path);
 
 export default function plugin(bb: BbPluginApi) {
@@ -25,9 +25,9 @@ export default function plugin(bb: BbPluginApi) {
     const root = environment ? environment.path : null;
     const files = new Map<string, HistoricalFile>();
     let beforeSeq: string | undefined;
-    for (let page = 0; page < 5; page++) {
+    while (!signal.aborted) {
       const rows = await bb.sdk.threads.events.list({
-        threadId, beforeSeq, limit: "100", order: "desc", types: ["item/completed"], signal,
+        threadId, beforeSeq, limit: "200", order: "desc", types: ["item/completed"], signal,
       });
       if (!rows.length) break;
       for (const row of rows) {
@@ -38,22 +38,24 @@ export default function plugin(bb: BbPluginApi) {
           // No file is opened by this fallback.
           const path = recordedFilePath(edit.movePath ?? edit.path, root);
           if (!path) continue;
-          const record = files.get(path) ?? { changes: [], counts: { added: 0, deleted: 0 } };
+          const record = files.get(path) ?? { changes: [], total: 0, counts: { added: 0, deleted: 0 } };
           if (!files.has(path) && files.size >= 2000) continue;
-          if (record.changes.length >= 20) {
-            record.counts = null;
-            continue;
-          }
-          record.changes.unshift({
+          record.total++;
+          const change: Change = {
             path, status: edit.kind === "add" ? "added" : edit.kind === "delete" ? "deleted" : "modified",
             patch: edit.diff && edit.diff.length <= 16_000 ? edit.diff : null,
-          });
+          };
+          if (record.changes.length < 20) record.changes.unshift(change);
+          else record.changes[0] = change;
           record.counts = sumLineCounts(record.counts, countPatchLines(edit.diff));
           files.set(path, record);
         }
       }
-      beforeSeq = String(rows.at(-1)!.seq);
+      const next = String(rows.at(-1)!.seq);
+      if (next === beforeSeq) break;
+      beforeSeq = next;
     }
+    signal.throwIfAborted();
     if (historicalCache.size >= 12) historicalCache.delete(historicalCache.keys().next().value!);
     historicalCache.set(threadId, { updatedAt: thread.updatedAt, data: files });
     return files;
@@ -67,10 +69,10 @@ export default function plugin(bb: BbPluginApi) {
     });
     const files = new Map(captured?.files.map((entry) => [entry.path, entry]));
     let partial = !captured || captured.partial;
-    for (const [path, { changes, counts }] of history) {
+    for (const [path, { changes, total, counts }] of history) {
       if (files.has(path) && !outsideWorkspace(path)) continue;
       files.set(path, {
-        path, status: changes.at(-1)!.status, count: changes.length,
+        path, status: changes.at(-1)!.status, count: total,
         added: counts?.added ?? null, deleted: counts?.deleted ?? null,
       });
       partial = true;

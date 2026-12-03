@@ -15,7 +15,9 @@ export const capturedReport = z.object({
   partial: z.boolean(),
   files: z.array(z.object({ path, status: z.string(), patch: z.string().nullable() })),
 }).nullable();
-export type Change = NonNullable<z.infer<typeof capturedReport>>["files"][number];
+export type Change = NonNullable<z.infer<typeof capturedReport>>["files"][number] & {
+  recordedEdits?: { count: number; incomplete: boolean; excerpts: { status: string; patch: string }[] };
+};
 
 const commit = z.object({ sha: z.string(), author: z.string(), date: z.string(), subject: z.string() });
 export const historyFile = z.object({
@@ -39,10 +41,12 @@ export type FileResult = z.infer<typeof fileResult>;
 export const audit = z.object({
   messageId: ref.shape.messageId,
   happenedAt: z.number(),
+  scope: z.enum(["turn", "session"]).optional(),
   phase: z.enum(["queued", "running", "ready", "partial", "failed"]),
   agent: z.string().nullable(),
   configured: z.boolean(),
   partialInput: z.boolean(),
+  overview: z.string().optional(),
   files: z.array(fileResult),
 });
 export type Audit = z.infer<typeof audit>;
@@ -62,4 +66,5 @@ export const api = defineRpcContract({
     tags: ({ threadId }) => [threadId],
   },
   checkLatest: { input: thread, output: z.object({ accepted: z.boolean() }) },
+  checkSession: { input: thread, output: z.object({ state: z.enum(["queued", "running"]) }) },
 });

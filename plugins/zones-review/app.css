@@ -73,3 +73,6 @@
 .zones-file-detail blockquote { border-inline-start: 2px solid var(--color-border); padding-inline-start: 6px; }
 .zones-path { color: var(--color-muted-foreground); font-family: monospace; font-size: 11px; }
 .zones-panel :is(button,select,summary):focus-visible { outline: 2px solid var(--color-ring); outline-offset: -2px; }
+
+.zones-overview { padding: 7px 10px; }
+.zones-overview .zones-note { padding: 0 0 6px; }

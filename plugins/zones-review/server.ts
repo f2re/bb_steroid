@@ -1,10 +1,12 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { api, capturedReport, historyContract, type Audit, type FileResult, type HistoryFile, type Trigger } from "./contract.ts";
-import { buildPrompt, parseAnswer } from "./prompt.ts";
+import { api, capturedReport, historyContract, type Audit, type Change, type FileResult, type HistoryFile, type Trigger } from "./contract.ts";
+import { briefWithoutRecordedEdits, buildPrompt, parseAnswer } from "./prompt.ts";
+import { readSession } from "./session.ts";
 
 const PER_BATCH = 16;
+const SESSION_REVIEW_ID = "session-overview";
 type Entry = { thread_id: string; message_id: string; request: string; data: string; worker_id: string | null };
 
 export default function plugin(bb: BbPluginApi) {
@@ -23,13 +25,14 @@ export default function plugin(bb: BbPluginApi) {
     happened_at INTEGER NOT NULL, phase TEXT NOT NULL, request TEXT NOT NULL,
     data TEXT NOT NULL, worker_id TEXT, PRIMARY KEY (thread_id, message_id)
   )`, "CREATE INDEX audits_project_time ON audits(project_id, happened_at DESC)"]);
+  const session = readSession(bb);
   const host = bb.hosts.experimental_client({ contract: historyContract });
   const next = db.prepare<[], Entry>("SELECT * FROM audits WHERE phase = 'queued' ORDER BY happened_at LIMIT 1");
   const interrupted = db.prepare<[], Entry>("SELECT * FROM audits WHERE phase = 'running'");
   const save = db.prepare("UPDATE audits SET phase=?, data=?, project_id=?, worker_id=? WHERE thread_id=? AND message_id=?");
   const enqueue = db.prepare(`INSERT INTO audits (thread_id,message_id,happened_at,phase,request,data)
     VALUES (?,?,?,'queued',?,?) ON CONFLICT (thread_id,message_id) DO NOTHING`);
-  const retry = db.prepare(`UPDATE audits SET phase='queued',request=?,data=?,worker_id=NULL
+  const retry = db.prepare(`UPDATE audits SET phase='queued',request=?,data=?,happened_at=?,worker_id=NULL
     WHERE thread_id=? AND message_id=? AND phase IN ('ready','partial','failed')`);
   const recent = db.prepare<[string], { data: string }>("SELECT data FROM audits WHERE thread_id=? ORDER BY happened_at DESC LIMIT 6");
   const memory = db.prepare<[string], { data: string }>(`SELECT data FROM audits WHERE project_id=?
@@ -45,12 +48,13 @@ export default function plugin(bb: BbPluginApi) {
     if (!automatic && !manual) return { accepted: false };
     const data: Audit = {
       messageId: trigger.messageId, happenedAt: trigger.happenedAt, phase: "queued",
+      scope: trigger.messageId === SESSION_REVIEW_ID ? "session" : "turn",
       agent: null, configured: Boolean(scopePrompt.trim()), files: [], partialInput: false,
     };
     const evidence = JSON.stringify(trigger);
     const payload = JSON.stringify(data);
     const accepted = enqueue.run(trigger.threadId, trigger.messageId, trigger.happenedAt, evidence, payload).changes > 0 ||
-      (manual && retry.run(evidence, payload, trigger.threadId, trigger.messageId).changes > 0);
+      (manual && retry.run(evidence, payload, trigger.happenedAt, trigger.threadId, trigger.messageId).changes > 0);
     if (accepted) bb.rpc.experimental_invalidate([trigger.threadId]);
     return { accepted };
   }
@@ -61,23 +65,11 @@ export default function plugin(bb: BbPluginApi) {
     });
   }
 
-  async function checkLatest(threadId: string, signal: AbortSignal) {
-    const { rows } = await bb.sdk.threads.timeline({ threadId, segmentLimit: "12", signal });
-    const timeline = rows.flatMap((row) => row.kind === "turn" && row.children ? row.children : [row]);
-    const assistants = timeline.filter((row) => row.kind === "conversation" && row.role === "assistant").slice(-8).reverse();
-    for (const row of assistants) {
-      if (row.kind !== "conversation") continue;
-      const report = await captured(threadId, row.id, signal);
-      if (!report?.files.length) continue;
-      const user = timeline.findLast((item) => item.kind === "conversation" && item.role === "user" &&
-        item.sourceSeqEnd < row.sourceSeqStart);
-      return queue({
-        threadId, messageId: row.id, happenedAt: row.createdAt,
-        request: user?.kind === "conversation" ? user.text.slice(0, 4000) : "",
-        answer: row.text.slice(0, 4000),
-      }, true);
-    }
-    return { accepted: false };
+  async function checkSession(threadId: string) {
+    const { accepted } = await queue({
+      threadId, messageId: SESSION_REVIEW_ID, happenedAt: Date.now(), request: "", answer: "",
+    }, true);
+    return { state: accepted ? "queued" as const : "running" as const };
   }
 
   async function release(threadId: string) {
@@ -106,19 +98,57 @@ export default function plugin(bb: BbPluginApi) {
     let projectId: string | null = null;
     publish(trigger.threadId, data, projectId);
     try {
-      const [thread, report, config] = await Promise.all([
+      const wholeSession = trigger.messageId === SESSION_REVIEW_ID;
+      const [thread, report, config, index, conversation] = await Promise.all([
         bb.sdk.threads.get({ threadId: trigger.threadId, signal }),
-        captured(trigger.threadId, trigger.messageId, signal),
+        wholeSession ? null : captured(trigger.threadId, trigger.messageId, signal),
         settings.get(),
+        wholeSession ? session.index(trigger.threadId, signal).catch(() => null) : null,
+        wholeSession ? session.conversation(trigger.threadId, signal).catch(() => ({ total: 0, omitted: 0, messages: [] })) : null,
       ]);
       projectId = thread.projectId;
       data.agent = thread.providerId;
       const rules = config.scopePrompt.trim().slice(0, 12_000);
       data.configured = Boolean(rules);
-      if (!thread.environmentId || !report?.files.length) throw new Error("Saved changes unavailable.");
-      data.partialInput = report.partial;
-      const environment = await bb.sdk.environments.get({ environmentId: thread.environmentId, signal });
-      if (!environment.hostId) throw new Error("Source host unavailable.");
+      const files = index?.files ?? report?.files ?? [];
+      if (!files.length && !wholeSession) throw new Error("Saved changes unavailable.");
+      data.partialInput = index?.partial ?? report?.partial ?? true;
+      const environment = thread.environmentId
+        ? await bb.sdk.environments.get({ environmentId: thread.environmentId, signal }).catch(() => null) : null;
+      const hostId = environment?.hostId ?? (await bb.sdk.system.config({ signal })).primaryHostId;
+      if (!hostId) throw new Error("Source host unavailable.");
+
+      const analysisProject = (await bb.sdk.projects.list({ includePersonal: true, signal }))
+        .find((project) => project.kind === "personal");
+      if (!analysisProject) throw new Error("Personal project unavailable.");
+      const analysisProjectId = analysisProject.id;
+
+      async function analyze(prompt: string) {
+        signal.throwIfAborted();
+        const worker = await bb.sdk.threads.spawn({
+          projectId: analysisProjectId,
+          environment: { type: "host", hostId: hostId!, workspace: { type: "personal" } },
+          ...(thread.archivedAt === null && thread.projectId === analysisProjectId ? { lifecycleOwnerThreadId: thread.id } : {}),
+          title: wholeSession ? "Проверка зон по беседе" : "Проверка зон ответственности", visibility: "hidden",
+          providerId: "codex", model: "gpt-6.2-sol", reasoningLevel: "low", permissionMode: "accept-edits",
+          input: [{ type: "text", mentions: [], visibility: "agent-only", text: prompt }],
+          pluginMetadata: { sourceThreadId: thread.id },
+        });
+        try {
+          publish(thread.id, data, projectId, worker.id);
+          return await readAnswer(worker.id, signal);
+        } finally {
+          await release(worker.id);
+        }
+      }
+
+      if (!files.length) {
+        const overview = conversation?.messages.length
+          ? (await analyze(briefWithoutRecordedEdits(conversation, rules))).slice(0, 6000)
+          : "Доступных сообщений и записанных правок пока нет.";
+        if (!signal.aborted) publish(thread.id, { ...data, phase: "ready", overview }, projectId);
+        return;
+      }
 
       const earlier = new Map<string, { path: string; zone: string | null }>();
       for (const row of memory.all(projectId)) {
@@ -128,33 +158,24 @@ export default function plugin(bb: BbPluginApi) {
       }
 
       let failed = false;
-      for (let i = 0; i < report.files.length; i += PER_BATCH) {
+      for (let i = 0; i < files.length; i += PER_BATCH) {
         signal.throwIfAborted();
-        const changes = report.files.slice(i, i + PER_BATCH);
+        const changes: Change[] = index
+          ? await Promise.all(index.files.slice(i, i + PER_BATCH).map((file) => session.details(trigger.threadId, file, index.source, signal)))
+          : report!.files.slice(i, i + PER_BATCH);
+        data.partialInput ||= changes.some((change) => change.recordedEdits?.incomplete === true);
         const missingHistory = changes.map(({ path }): HistoryFile => ({ path, commits: [], status: "unavailable" }));
-        const history = environment.path ? await host.call("history", {
+        const history = environment?.path && environment.hostId ? await host.call("history", {
           workspace: environment.path, paths: changes.map(({ path }) => path),
         }, {
           hostId: environment.hostId, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
         }).catch(() => missingHistory) : missingHistory;
 
-        let workerId: string | undefined;
         try {
-          const worker = await bb.sdk.threads.spawn({
-            projectId: thread.projectId,
-            environment: { type: "host", hostId: environment.hostId, workspace: { type: "personal" } },
-            ...(thread.archivedAt === null ? { lifecycleOwnerThreadId: thread.id } : {}),
-            title: "Проверка зон ответственности", visibility: "hidden",
-            providerId: "codex", model: "gpt-6.2-sol", reasoningLevel: "low", permissionMode: "accept-edits",
-            input: [{
-              type: "text", mentions: [], visibility: "agent-only",
-              text: buildPrompt({ rules, trigger, changes, history, earlier: changes.flatMap(({ path }) => earlier.get(path) ?? []) }),
-            }],
-            pluginMetadata: { sourceThreadId: thread.id },
-          });
-          workerId = worker.id;
-          publish(thread.id, data, projectId, workerId);
-          const assignments = parseAnswer(await readAnswer(workerId, signal), changes.length);
+          const answer = await analyze(buildPrompt({
+            rules, trigger, changes, history, conversation, earlier: changes.flatMap(({ path }) => earlier.get(path) ?? []),
+          }));
+          const assignments = parseAnswer(answer, changes.length);
           data.files.push(...assignments.map(({ file, ...item }) => ({ ...item, path: changes[file - 1].path, history: history[file - 1] })));
         } catch (error) {
           if (signal.aborted) throw error;
@@ -164,8 +185,6 @@ export default function plugin(bb: BbPluginApi) {
             path, zone: null, verdict: "uncertain", rule: null,
             reason: "Модель не завершила проверку этого файла.", history: history[index],
           })));
-        } finally {
-          if (workerId) await release(workerId);
         }
         if (!signal.aborted) publish(thread.id, data, projectId);
       }
@@ -187,7 +206,10 @@ export default function plugin(bb: BbPluginApi) {
       return queue(input);
     },
     recent: ({ threadId }) => recent.all(threadId).map(({ data }) => JSON.parse(data) as Audit),
-    checkLatest: ({ threadId }, { experimental_signal: signal }) => checkLatest(threadId, signal),
+    checkSession: ({ threadId }) => checkSession(threadId),
+    async checkLatest({ threadId }) {
+      return { accepted: (await checkSession(threadId)).state === "queued" };
+    },
   });
 
   bb.background.service("responsibility-audits", {

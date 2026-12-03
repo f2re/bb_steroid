@@ -27,16 +27,15 @@ export const sessionFile = {
   output: fileOutput,
 };
 
-const MAX_TURNS = 120;
 export const MAX_SESSION_FILES = 2000;
 const MAX_PATCH_CHARS = 340_000;
 
 export const sessionParts = `
-  SELECT rowid, data FROM reports WHERE thread_id = ? ORDER BY rowid DESC LIMIT ${MAX_TURNS}
+  SELECT rowid, data FROM reports WHERE thread_id = ? ORDER BY rowid DESC
 `;
 export const sessionStats = `
   SELECT count(*) AS count, max(json_extract(data, '$.partial')) AS hasPartial, max(rowid) AS revision
-  FROM (SELECT rowid, data FROM reports WHERE thread_id = ? ORDER BY rowid DESC LIMIT ${MAX_TURNS + 1})
+  FROM reports WHERE thread_id = ?
 `;
 export const indexQuery = `
   WITH changes AS MATERIALIZED (
@@ -68,7 +67,7 @@ export const fileQuery = `
 `;
 
 export function hasPartial(stats: SessionStats) {
-  return stats.count > MAX_TURNS || stats.hasPartial === 1;
+  return stats.hasPartial === 1;
 }
 
 export function patchStats(patch: unknown): string | null {

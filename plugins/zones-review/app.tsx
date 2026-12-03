@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { definePluginApp, experimental_Icon as Icon, experimental_useRpcMutation as useMutation,
-  experimental_useRpcQuery as useQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
+  experimental_useRpcQuery as useQuery, Markdown, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { api, type Audit, type FileResult } from "./contract.ts";
 import "./app.css";
 
@@ -49,7 +49,8 @@ function Report({ data }: { data: Audit }) {
     <>
       <div className="zones-summary">
         {data.agent && <span>Агент сессии · {data.agent}</span>}
-        <span>{data.files.length} файлов</span>
+        <span>Файлы · {data.files.length}</span>
+        {data.scope === "session" && <span>Вся беседа</span>}
         {outside > 0 && <span data-state="outside">За границей · {outside}</span>}
         {uncertain > 0 && <span data-state="uncertain">Неясно · {uncertain}</span>}
       </div>
@@ -58,7 +59,11 @@ function Report({ data }: { data: Audit }) {
       {data.phase === "failed" && <p className="zones-note" role="alert">Проверка не завершилась. Запустите её повторно.</p>}
       {data.phase === "partial" && <p className="zones-note">По части файлов модель не дала результат.</p>}
       {!data.configured && <p className="zones-note">Промпт зон не задан. Используются рамки задачи и доступная история.</p>}
-      {data.partialInput && <p className="zones-note">Снимок изменений неполный.</p>}
+      {data.partialInput && data.files.length > 0 && <p className="zones-note">Сведения о части правок неполные.</p>}
+      {data.overview && <div className="zones-overview">
+        <p className="zones-note">Записанных правок для проверки нет. Обзор основан на сообщениях беседы.</p>
+        <Markdown content={data.overview} />
+      </div>}
       {data.files.some(({ history }) => history.commits.length) && (
         <p className="zones-note">Имена из Git относятся к указанным коммитам. Авторство текущих правок по ним не определяется.</p>
       )}
@@ -75,7 +80,7 @@ function Report({ data }: { data: Audit }) {
 function Panel({ threadId }: { threadId: string }) {
   const navigate = useBbNavigate();
   const { data, isLoading, error, refetch } = useQuery({ contract: api, method: "recent", input: { threadId } });
-  const { mutate, isPending } = useMutation({ contract: api, method: "checkLatest" });
+  const { mutate, isPending } = useMutation({ contract: api, method: "checkSession" });
   const [selected, select] = useState("");
   const [message, setMessage] = useState("");
   const current = data?.find(({ messageId }) => messageId === selected) ?? data?.[0];
@@ -84,17 +89,18 @@ function Panel({ threadId }: { threadId: string }) {
     setMessage("");
     try {
       const result = await mutate({ threadId });
-      if (result.accepted) { select(""); await refetch(); }
-      else setMessage("Нет сохранённого хода для проверки либо проверка уже запущена.");
+      if (result.state === "running") setMessage("Проверка этой беседы уже запущена.");
+      select("session-overview");
+      await refetch();
     } catch {
-      setMessage("Проверка недоступна. Проверьте, включён ли «Разбор изменений».");
+      setMessage("Не удалось запустить проверку. Попробуйте ещё раз.");
     }
   }
   return (
     <div className="zones-panel">
       <header className="zones-toolbar">
         <button type="button" onClick={() => void check()} disabled={isPending}>
-          {isPending ? "Запускаем…" : "Проверить последний ход"}
+          {isPending ? "Запускаем…" : "Проверить всю беседу"}
         </button>
         <button type="button" title="Настроить зоны" aria-label="Настроить зоны" onClick={() => navigate.experimental_toSettings()}>
           <Icon name="Settings" aria-hidden="true" />
@@ -109,7 +115,7 @@ function Panel({ threadId }: { threadId: string }) {
           {data && data.length > 1 && (
             <label className="zones-select">Проверка
               <select value={current.messageId} onChange={(event) => select(event.target.value)}>
-                {data.map((audit) => <option key={audit.messageId} value={audit.messageId}>{timestamp.format(audit.happenedAt)}</option>)}
+                {data.map((audit) => <option key={audit.messageId} value={audit.messageId}>{audit.scope === "session" ? "Вся беседа" : "Ход"} · {timestamp.format(audit.happenedAt)}</option>)}
               </select>
             </label>
           )}

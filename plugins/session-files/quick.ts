@@ -106,11 +106,14 @@ export function registerQuickExplanations(bb: BbPluginApi, dependencies: {
       throw new Error("Нет сохранённых правок для разбора.");
     }
 
+    const analysisProject = (await bb.sdk.projects.list({ includePersonal: true, signal }))
+      .find((project) => project.kind === "personal");
+    if (!analysisProject) throw new Error("Личный проект BB недоступен.");
     const base = {
-      projectId: thread.projectId,
+      projectId: analysisProject.id,
       environment: { type: "host", hostId: environment.hostId, workspace: { type: "personal" } },
       title: path === null ? "Разбор всех правок" : "Объяснение правок",
-      ...(thread.archivedAt === null ? { lifecycleOwnerThreadId: thread.id } : {}),
+      ...(thread.archivedAt === null && thread.projectId === analysisProject.id ? { lifecycleOwnerThreadId: thread.id } : {}),
       visibility: "hidden",
       providerId, model,
       ...(reasoningLevel ? { reasoningLevel } : {}),

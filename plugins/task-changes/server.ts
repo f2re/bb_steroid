@@ -155,10 +155,13 @@ export default function plugin(bb: BbPluginApi) {
     const signal = AbortSignal.any([life.signal, AbortSignal.timeout(180_000)]);
     let workerId: string | null = null;
     try {
+      const analysisProject = (await bb.sdk.projects.list({ includePersonal: true, signal }))
+        .find((project) => project.kind === "personal");
+      if (!analysisProject) throw new Error("Personal project unavailable.");
       const worker = await bb.sdk.threads.spawn({
-        projectId: thread.projectId,
+        projectId: analysisProject.id,
         environment: { type: "host", hostId, workspace: { type: "personal" } },
-        lifecycleOwnerThreadId: thread.id,
+        ...(thread.projectId === analysisProject.id ? { lifecycleOwnerThreadId: thread.id } : {}),
         visibility: "hidden",
         providerId: "codex",
         model: "gpt-6.2-sol",
