@@ -1,6 +1,7 @@
-import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { hostContract, reportContract, reportTag, reviewSchema, type FileChange, type Report, type Snapshot } from "./contract.ts";
 import { reviewablePath } from "./snapshot.ts";
+import { boundPatches, fileQuery, hasPartial, indexQuery, MAX_SESSION_FILES, sessionFile, sessionIndex, sessionStats } from "./session.ts";
 
 type ThreadResponse = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["spawn"]>>;
 
@@ -51,6 +52,16 @@ export default function plugin(bb: BbPluginApi) {
       const row = read.get(threadId, messageId) as { data: string } | undefined;
       return row ? JSON.parse(row.data) as Report : null;
     },
+  });
+  const readStats = db.prepare<[string], { count: number; hasPartial: number | null }>(sessionStats);
+  const readIndex = db.prepare<[string], Omit<FileChange, "patch"> & { count: number }>(indexQuery);
+  const readFile = db.prepare<[string, string], FileChange>(fileQuery);
+  bb.rpc.register(defineRpcContract({ sessionIndex, sessionFile }), {
+    sessionIndex: ({ threadId }) => {
+      const files = readIndex.all(threadId);
+      return { files, partial: files.length >= MAX_SESSION_FILES || hasPartial(readStats.get(threadId)!) };
+    },
+    sessionFile: ({ threadId, path }) => boundPatches(readFile.all(threadId, path), hasPartial(readStats.get(threadId)!)),
   });
   bb.agents.configure(({ origin }) => ({
     tools: [],

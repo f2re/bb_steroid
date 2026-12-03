@@ -78,16 +78,18 @@
   position: fixed;
   inset: auto;
   margin: 0;
-  width: min(300px, calc(100vw - 16px));
+  width: min(236px, calc(100vw - 16px));
   max-height: calc(100dvh - 16px);
   overflow: auto;
-  padding: 12px;
+  padding: 9px 10px;
   background: var(--color-popover, Canvas);
   color: var(--color-popover-foreground, CanvasText);
   border: 1px solid var(--color-border, GrayText);
   border-radius: 8px;
   box-shadow: 0 8px 25px #0004;
-  font-size: 13px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .provider-rings-popup header,
@@ -98,28 +100,68 @@
   gap: 3px 10px;
 }
 
+.provider-rings-popup header {
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--color-border, GrayText);
+}
+
+.provider-rings-popup header strong { font-size: 13px; }
+
 .provider-rings-popup header small {
-  max-width: 125px;
+  max-width: 106px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: right;
 }
 
 .provider-rings-popup small,
 .provider-rings-popup p {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--color-muted-foreground, GrayText);
 }
 
-.provider-rings-popup p { margin-top: 8px; }
-.provider-rings-popup ul { margin: 8px 0 0; padding: 0; }
+.provider-rings-popup p { margin: 7px 0 0; }
+.provider-rings-popup ul { margin: 2px 0 0; padding: 0; }
 
 .provider-rings-window {
-  border-top: 1px solid var(--color-border, GrayText);
-  padding: 7px 0;
+  --bar-color: light-dark(#248451, #70d7a1);
+  padding: 6px 0;
   list-style: none;
 }
 
+.provider-rings-window + .provider-rings-window {
+  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.provider-rings-window[data-tone="medium"] { --bar-color: light-dark(#a36c13, #efba50); }
+.provider-rings-window[data-tone="low"] { --bar-color: light-dark(#bc4150, #f28d9e); }
 .provider-rings-window:last-child { padding-bottom: 0; }
 .provider-rings-window small { grid-column: 1 / -1; }
-.provider-rings-window strong { font-variant-numeric: tabular-nums; }
+.provider-rings-window strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.provider-rings-window progress {
+  grid-column: 1 / -1;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  color: var(--bar-color);
+  background: color-mix(in srgb, currentColor 17%, transparent);
+}
+
+.provider-rings-window progress::-webkit-progress-bar {
+  border-radius: inherit;
+  background: transparent;
+}
+
+.provider-rings-window progress::-webkit-progress-value {
+  border-radius: inherit;
+  background: var(--bar-color);
+}
+
+.provider-rings-window progress::-moz-progress-bar {
+  border-radius: inherit;
+  background: var(--bar-color);
+}

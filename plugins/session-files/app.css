@@ -1,0 +1,118 @@
+.session-panel {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+  color: var(--color-foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.session-nav {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  align-items: center;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.session-nav button {
+  appearance: none;
+  white-space: nowrap;
+  padding: 8px 0 7px;
+  color: var(--color-muted-foreground);
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.session-nav button[aria-pressed="true"] {
+  border-color: var(--color-foreground);
+  color: var(--color-foreground);
+  font-weight: 600;
+}
+
+.session-nav span {
+  margin-inline-start: 4px;
+  color: var(--color-muted-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-nav .session-refresh { margin-inline-start: auto; font-size: 11px; }
+.session-scroll { overflow: auto; min-height: 0; }
+
+.session-files { padding: 0; margin: 0; list-style: none; }
+.session-file { border-bottom: 1px solid var(--color-border); }
+
+.session-file-toggle {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+}
+
+.session-file-toggle:hover,
+.session-file-toggle[aria-expanded="true"] { background: var(--color-muted); }
+
+.session-file-path { display: grid; min-width: 0; }
+.session-file-path strong, .session-chat-source code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-file-path small { color: var(--color-muted-foreground); overflow-wrap: anywhere; }
+.session-file-stat { color: var(--color-muted-foreground); flex: none; font-size: 11px; }
+.session-file-stat[data-status="added"] { color: light-dark(#216b44, #80c4a2); }
+.session-file-stat[data-status="deleted"] { color: light-dark(#983246, #f3a3ad); }
+.session-diff { min-width: 0; padding: 0 8px 8px; }
+.session-diff-tools { display: flex; gap: 6px; align-items: center; justify-content: space-between; padding: 6px 4px; font-size: 11px; color: var(--color-muted-foreground); }
+.session-change { min-width: 0; overflow-x: auto; }
+.session-change + .session-change { margin-block-start: 7px; }
+.session-note, .session-error { margin: 0; padding: 8px 12px; color: var(--color-muted-foreground); font-size: 12px; }
+.session-note button, .session-back { text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.session-back { margin: 8px 12px 0; color: var(--color-muted-foreground); }
+
+.session-form {
+  display: grid;
+  gap: 11px;
+  padding: 12px;
+}
+.session-form-source { display: grid; gap: 3px; }
+.session-form-source span, .session-chat-source span { color: var(--color-muted-foreground); font-size: 11px; }
+.session-form-source code { overflow-wrap: anywhere; }
+.session-field { display: grid; gap: 4px; min-width: 0; }
+.session-field textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  background: var(--color-background);
+  color: var(--color-foreground);
+  resize: vertical;
+}
+.session-check { display: flex; align-items: baseline; gap: 6px; }
+.session-form-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
+.session-control {
+  color: var(--color-foreground);
+  padding: 3px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.session-control:hover { background: var(--color-muted); }
+.session-primary { background: var(--color-primary); color: var(--color-primary-foreground); }
+.session-primary:hover { background: color-mix(in srgb, var(--color-primary) 88%, var(--color-background)); }
+.session-control:disabled { opacity: .6; cursor: default; }
+.session-error { padding: 0; color: var(--color-destructive); }
+.session-panel :is(button, textarea, input):focus-visible { outline: 2px solid var(--color-ring); outline-offset: -2px; }
+
+.session-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.session-chat-source { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; padding: 8px 12px; border-bottom: 1px solid var(--color-border); }
+.session-chat-source span { grid-column: 1; overflow-wrap: anywhere; }
+.session-chat-source button { grid-column: 2; grid-row: 1 / 3; }
+.session-embedded { flex: 1; min-height: 0; }

@@ -7,6 +7,7 @@
 | Разбор файловых правок агентом GPT‑6.2 Sol | [plugins/task-changes](plugins/task-changes) |
 | Комментарии и диктовка по выделенному тексту | [plugins/chat-comments](plugins/chat-comments) |
 | Остатки лимитов Codex, Antigravity и Claude Code в боковой панели | [plugins/provider-rings](plugins/provider-rings) |
+| Файлы сессии, сравнение и чат для объяснений | [plugins/session-files](plugins/session-files) |
 | Тема, интерфейс, порядок провайдеров, настройки истории и служб ИИ | [profiles/personal.json](profiles/personal.json) |
 | Версии дополнительных плагинов | [profiles/addons.json](profiles/addons.json) |
 | Шаблоны для избранного BB | [prompts/](prompts/) |

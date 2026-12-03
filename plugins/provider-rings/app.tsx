@@ -29,10 +29,12 @@ function resetText(value: string | null): string | null {
 function WindowDetail({ window }: { window: QuotaWindow }) {
   const title = window.kind === "custom" ? window.label : periods[window.kind];
   const reset = resetText(window.resetsAt);
+  const tone = window.remaining <= 15 ? "low" : window.remaining <= 40 ? "medium" : "high";
   return (
-    <li className="provider-rings-window">
+    <li className="provider-rings-window" data-tone={tone}>
       <span>{title}{window.model && window.model !== title ? " · " + window.model : ""}</span>
       <strong>{formatPercent(window.remaining)}</strong>
+      <progress value={window.remaining} max={100} aria-label={title + ", остаток"} />
       {reset && <small>{reset}</small>}
     </li>
   );
@@ -61,7 +63,7 @@ function Ring({ provider, quota, hostName, loading }: {
       const anchor = button.current?.getBoundingClientRect();
       const panel = popup.current;
       if (!anchor || !panel) return;
-      const maxWidth = Math.min(300, window.innerWidth - 16);
+      const maxWidth = Math.min(236, window.innerWidth - 16);
       panel.style.left = `${Math.max(8, Math.min(anchor.right + 9, window.innerWidth - maxWidth - 8))}px`;
       panel.style.top = `${Math.max(8, Math.min(anchor.top, window.innerHeight - panel.offsetHeight - 8))}px`;
     }

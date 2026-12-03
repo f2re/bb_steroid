@@ -5,6 +5,7 @@
   "plugins": [
     {"name": "task-changes", "source": "./plugins/task-changes"},
     {"name": "chat-comments", "source": "./plugins/chat-comments"},
-    {"name": "provider-rings", "source": "./plugins/provider-rings"}
+    {"name": "provider-rings", "source": "./plugins/provider-rings"},
+    {"name": "session-files", "source": "./plugins/session-files"}
   ]
 }
