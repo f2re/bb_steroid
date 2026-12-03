@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "appearance": {
+    "themeId": "catppuccin",
+    "faviconColor": "green"
+  },
+  "general": {
+    "allowFastServiceTier": true,
+    "confirmDesktopQuit": true,
+    "confirmThreadArchive": true,
+    "defaultProviderId": null,
+    "idleProviderSessionTimeoutMinutes": 30,
+    "keepHistoryAfterContextClear": false,
+    "managedBranchPrefix": "bb/",
+    "providerOrder": [
+      "codex",
+      "antigravity-plus",
+      "claude-code",
+      "pi",
+      "acp-cursor"
+    ],
+    "resumeThreadsAfterRestart": false,
+    "showDiagnosticEvents": false,
+    "showKeyboardHints": true,
+    "steerActiveThreadOnEnter": true,
+    "streamerMode": false,
+    "summarizeShellCommands": true,
+    "telemetryEnabled": true,
+    "terminalCopyOnSelect": true
+  },
+  "completedTurns": {
+    "pi": "flat",
+    "acp-cursor": "flat"
+  },
+  "ui": {
+    "sidebar.pluginPanelOrder": [
+      "__bb__/new-thread",
+      "__bb__/search-threads",
+      "__bb__/extensions",
+      "__bb__/skills",
+      "__bb__/automations",
+      "plugin-api-docs/plugin-api"
+    ],
+    "sidebar.visiblePluginPanels": [
+      "__bb__/new-thread",
+      "__bb__/extensions",
+      "__bb__/skills",
+      "__bb__/automations",
+      "plugin-api-docs/plugin-api",
+      "__bb__/search-threads"
+    ]
+  },
+  "keyboard": [],
+  "aiServices": {
+    "thread-title": {
+      "mode": "automatic"
+    },
+    "commit-message": {
+      "mode": "automatic"
+    },
+    "voice": {
+      "mode": "automatic"
+    }
+  },
+  "threadList": {
+    "chronologicalSort": "updated",
+    "environmentGrouping": "auto",
+    "groupByReadStatus": false,
+    "organizationMode": "chronological",
+    "rowActions": [
+      "bb--core/archive"
+    ],
+    "showEmptyProjects": true,
+    "showProviderIcons": true,
+    "showRowMetadata": false,
+    "sortDirection": "default",
+    "threadLifecycles": [
+      "active"
+    ]
+  },
+  "plugins": {
+    "bb--git": {
+      "showGitChanges": true,
+      "showCommitButton": false
+    },
+    "bb--github-pr-status": {
+      "showPullRequest": true
+    },
+    "next-step": {
+      "enabled": true
+    }
+  }
+}

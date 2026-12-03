@@ -1,0 +1,5 @@
+[
+  {"title":"Разбор изменений по задаче","file":"explain-changes.md"},
+  {"title":"Проверка результата задачи","file":"verify-delivery.md"},
+  {"title":"Продолжить работу после замечаний","file":"continue-from-feedback.md"}
+]

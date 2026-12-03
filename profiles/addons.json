@@ -1,0 +1,11 @@
+{
+  "acp-profile-icons": "git:https://github.com/hxy91819/bb-plugin-acp-profile-icons.git@v0.1.4",
+  "agent-board": "git:https://github.com/aaronphifer/bb-plugin-agent-board.git@v0.7.1",
+  "agent-graph": "git:https://github.com/nathancolgate/bb-plugin-agent-graph.git@v0.1.0",
+  "antigravity-plus": "git:https://github.com/tymshe/bb-plugin-antigravity-plus.git@v0.2.3",
+  "bb-antigravity-usage": "git:https://github.com/defacid/bb-antigravity-usage.git@v0.1.5",
+  "mcp-hub": "git:https://github.com/fgbm/bb-plugin-mcp-hub.git@v0.1.0",
+  "memory-explorer": "git:https://github.com/d-asensio/bb-plugin-memory-explorer.git@v0.2.3",
+  "next-step": "git:https://github.com/rutracker152/bb-plugin-next-step.git@b650928fb34c8d146edfa332b53c6aabebccc9d3",
+  "thread-images": "git:https://github.com/kartollikaa/bb-plugin-thread-images.git@v0.1.3"
+}
