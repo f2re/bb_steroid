@@ -2,16 +2,23 @@
   "name": "bb-plugin-session-files",
   "version": "0.1.0",
   "type": "module",
-  "engines": { "bb": ">=0.51", "bbPluginSdk": ">=0.6.216" },
+  "engines": {
+    "bb": ">=0.51",
+    "bbPluginSdk": ">=0.6.216"
+  },
   "bb": {
     "name": "Файлы сессии",
     "description": "Правки текущей переписки и отдельный чат для объяснений.",
-    "branding": { "icon": "Files" },
+    "branding": {
+      "icon": "Files"
+    },
     "server": "./server.ts",
     "app": "./app.tsx",
     "skills": []
   },
-  "dependencies": { "zod": "^4.6.5" },
+  "dependencies": {
+    "zod": "^4.6.5"
+  },
   "devDependencies": {
     "@get-bb/plugin-sdk": "0.6.216",
     "@types/better-sqlite3": "^7.6.12",
@@ -20,5 +27,9 @@
     "@types/react-dom": "^19.0.0",
     "typescript": "^5.7.0"
   },
-  "scripts": { "build": "bb plugin build", "check": "tsc --noEmit" }
+  "scripts": {
+    "build": "bb plugin build",
+    "check": "tsc --noEmit",
+    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test"
+  }
 }

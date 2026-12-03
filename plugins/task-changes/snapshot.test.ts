@@ -4,7 +4,7 @@ import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { changes, snapshot } from "./snapshot.ts";
+import { changes, recordedEditPath, snapshot } from "./snapshot.ts";
 
 const signal = new AbortController().signal;
 
@@ -73,4 +73,12 @@ test("staged deletion of an already missing file is outside the task", async (t)
   assert.equal(before.head, null);
   git("rm", "--cached", "-q", "unborn.txt");
   assert.deepEqual(await changes(root, before, signal), { files: [], partial: false });
+});
+
+test("captured event paths identify files outside the workspace without reading them", () => {
+  const workspace = "/home/dev/bb/session";
+  assert.equal(recordedEditPath("/home/dev/checkout/editor.cpp", workspace), "/home/dev/checkout/editor.cpp");
+  assert.equal(recordedEditPath("/home/dev/bb/session/editor.cpp", workspace), "editor.cpp");
+  assert.equal(recordedEditPath("/home/dev/.ssh/config", workspace), null);
+  assert.equal(recordedEditPath("/home/dev/checkout/../private", workspace), null);
 });

@@ -1,16 +1,12 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { z } from "zod";
 import { api, fileHistory, index, type Change, type Review } from "./contract.ts";
+import { recordedFilePath } from "./paths.ts";
 
 const MAX_PATCH_CHARS = 28_000;
 const STORAGE_PREFIX = "chat:";
 type Start = z.infer<(typeof api)["start"]["input"]>;
-
-function safeReportedPath(path: string) {
-  return !path.split(/[/\\]/).some((part) => !part || part === ".." || part === "." ||
-    /^(\.git|\.aws|\.ssh|\.env([._-].*)?|\.npmrc|\.netrc|credentials([._-].*)?|secrets?([._-].*)?)$/i.test(part))
-    && !/[\x00-\x1f]|\.(pem|key|p12|pfx)$/i.test(path);
-}
+const outsideWorkspace = (path: string) => /^(?:\/|[a-z]:\/)/i.test(path);
 
 export default function plugin(bb: BbPluginApi) {
   const inProgress = new Set<string>();
@@ -28,7 +24,7 @@ export default function plugin(bb: BbPluginApi) {
     const cached = historicalCache.get(threadId);
     if (cached?.updatedAt === thread.updatedAt) return cached.data;
     const environment = thread.environmentId && await bb.sdk.environments.get({ environmentId: thread.environmentId, signal });
-    const root = environment ? environment.path?.replaceAll("\\", "/").replace(/\/$/, "") : null;
+    const root = environment ? environment.path : null;
     const files = new Map<string, Change[]>();
     let beforeSeq: string | undefined;
     for (let page = 0; page < 5; page++) {
@@ -40,9 +36,10 @@ export default function plugin(bb: BbPluginApi) {
         if (row.type !== "item/completed" || row.data.item.type !== "fileChange" ||
             row.data.item.status !== "completed") continue;
         for (const edit of row.data.item.changes) {
-          let path = (edit.movePath ?? edit.path).replaceAll("\\", "/");
-          if (root && path.startsWith(root + "/")) path = path.slice(root.length + 1);
-          if (!safeReportedPath(path) || path.length > 4096 || /^[A-Za-z]:/.test(path)) continue;
+          // Retain an external path only when the provider recorded the edit itself.
+          // No file is opened by this fallback.
+          const path = recordedFilePath(edit.movePath ?? edit.path, root);
+          if (!path) continue;
           const changes = files.get(path) ?? [];
           if (changes.length >= 20 || (!files.has(path) && files.size >= 2000)) continue;
           changes.unshift({
@@ -68,7 +65,7 @@ export default function plugin(bb: BbPluginApi) {
     const files = new Map(captured?.files.map((entry) => [entry.path, entry]));
     let partial = !captured || captured.partial;
     for (const [path, changes] of history) {
-      if (files.has(path)) continue;
+      if (files.has(path) && !outsideWorkspace(path)) continue;
       files.set(path, { path, status: changes.at(-1)!.status, count: changes.length });
       partial = true;
     }
@@ -79,9 +76,9 @@ export default function plugin(bb: BbPluginApi) {
     const captured = await bb.sdk.plugins.callRpc({
       pluginId: "task-changes", method: "sessionFile", input: { threadId, path }, outputSchema: fileHistory, signal,
     }).catch(() => null);
-    if (captured?.changes.length) return captured;
+    if (captured?.changes.length && !outsideWorkspace(path)) return captured;
     const changes = (await fromHistory(threadId, signal)).get(path) ?? [];
-    return { changes, partial: true };
+    return changes.length ? { changes, partial: true } : captured ?? { changes: [], partial: true };
   }
 
   async function taskContext(threadId: string, signal: AbortSignal) {
@@ -151,10 +148,11 @@ export default function plugin(bb: BbPluginApi) {
 
   bb.rpc.register(api, {
     async session({ threadId }, { experimental_signal: signal }) {
-      const [data, review] = await Promise.all([
+      const [data, review, thread] = await Promise.all([
         getIndex(threadId, signal), bb.storage.kv.get<Review>(STORAGE_PREFIX + threadId),
+        bb.sdk.threads.get({ threadId, signal }),
       ]);
-      return { ...data, review: review ?? null };
+      return { ...data, review: review ?? null, active: ["active", "starting"].includes(thread.status) };
     },
     file: ({ threadId, path }, { experimental_signal: signal }) => getFile(threadId, path, signal),
     start: (input, { experimental_signal: signal }) => start(input, signal),

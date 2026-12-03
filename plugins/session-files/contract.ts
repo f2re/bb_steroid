@@ -26,7 +26,7 @@ export type Review = z.infer<typeof review>;
 export const api = defineRpcContract({
   session: {
     input: thread,
-    output: index.extend({ review: review.nullable() }),
+    output: index.extend({ review: review.nullable(), active: z.boolean() }),
     tags: ({ threadId }) => [threadId],
   },
   file: {

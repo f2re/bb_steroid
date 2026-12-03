@@ -1,6 +1,6 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { hostContract, reportContract, reportTag, reviewSchema, type FileChange, type Report, type Snapshot } from "./contract.ts";
-import { reviewablePath } from "./snapshot.ts";
+import { recordedEditPath } from "./snapshot.ts";
 import { boundPatches, fileQuery, hasPartial, indexQuery, MAX_SESSION_FILES, sessionFile, sessionIndex, sessionStats } from "./session.ts";
 
 type ThreadResponse = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["spawn"]>>;
@@ -184,7 +184,7 @@ export default function plugin(bb: BbPluginApi) {
     }
   }
 
-  async function fromEvents(threadId: string, turnId: string, end: number) {
+  async function fromEvents(threadId: string, turnId: string, end: number, root: string | null | undefined) {
     const files = new Map<string, FileChange>();
     let beforeSeq = String(end);
     let partial = false;
@@ -202,17 +202,21 @@ export default function plugin(bb: BbPluginApi) {
         const item = row.data.item;
         if (item.type !== "fileChange" || item.status !== "completed") continue;
         for (const change of item.changes) {
-          const path = change.movePath ?? change.path;
-          if (!reviewablePath(path)) continue;
+          const path = recordedEditPath(change.movePath ?? change.path, root);
+          if (!path) continue;
           const existing = files.get(path);
           const patch = change.diff || null;
           const size = Buffer.byteLength(patch ?? "");
-          const combined = !existing?.patch && size <= 48 * 1024 && bytes + size <= 650 * 1024 ? patch : null;
-          if (!existing && combined) bytes += size;
-          if (existing || !combined) partial = true;
+          if (existing) {
+            partial = true;
+            continue;
+          }
+          const excerpt = size <= 48 * 1024 && bytes + size <= 650 * 1024 ? patch : null;
+          if (excerpt) bytes += size;
+          else partial = true;
           files.set(path, {
-            path, patch: existing ? null : combined,
-            status: existing ? "modified" : change.kind === "add" ? "added" : change.kind === "delete" ? "deleted" : "modified",
+            path, patch: excerpt,
+            status: change.kind === "add" ? "added" : change.kind === "delete" ? "deleted" : "modified",
           });
         }
       }
@@ -235,7 +239,7 @@ export default function plugin(bb: BbPluginApi) {
         const result = await host.call("changes", { root: base.root, before: base.before }, {
           hostId: base.hostId, signal: AbortSignal.any([life.signal, AbortSignal.timeout(25_000)]),
         });
-        return { ...result, hostId: base.hostId };
+        return { ...result, hostId: base.hostId, root: base.root };
       } catch {
         return null;
       }
@@ -255,15 +259,22 @@ export default function plugin(bb: BbPluginApi) {
       if (!assistant || assistant.kind !== "conversation") return;
       const task = messages.findLast((row) => row.kind === "conversation" && row.role === "user" && row.turnId === turnId);
       const disk = await captured;
-      const observed = !disk || disk.partial
-        ? await fromEvents(thread.id, turnId, completion.seq) : null;
-      const files = disk?.files ?? observed?.files ?? [];
-      if (disk && observed) {
-        const known = new Set(files.map(({ path }) => path));
-        files.push(...observed.files.filter(({ path }) => !known.has(path)));
-      }
+      const root = disk?.root ?? (thread.environmentId
+        ? (await bb.sdk.environments.get({ environmentId: thread.environmentId, signal: life.signal }).catch(() => null))?.path
+        : null);
+      const observed = await fromEvents(thread.id, turnId, completion.seq, root).catch((error) => {
+        if (!disk) throw error;
+        return null;
+      });
+      const files = disk?.files ?? [];
+      const known = new Set(files.map(({ path }) => path));
+      const recovered = (observed?.files ?? []).filter(({ path }) => !known.has(path) &&
+        (!disk || disk.partial || /^(?:\/|[a-z]:\/)/i.test(path)));
+      files.push(...recovered);
       if (!files.length || life.signal.aborted) return;
-      const report: Report = { phase: "working", partial: !disk || disk.partial, files, review: null };
+      const report: Report = {
+        phase: "working", partial: !disk || disk.partial || recovered.length > 0 || !observed, files, review: null,
+      };
       if (!insert.run(thread.id, assistant.id, JSON.stringify(report)).changes) return;
       bb.rpc.experimental_invalidate([reportTag(thread.id, assistant.id)]);
       await launch(thread, assistant.id, task?.kind === "conversation" ? task.text : "", lastAssistantText, report, disk?.hostId);

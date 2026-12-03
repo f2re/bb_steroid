@@ -147,11 +147,13 @@ function SessionPanel({ threadId, environmentId }: { threadId: string; environme
       </nav>
       {active === "files" && (
         <div className="session-scroll">
-          {data?.partial && <p className="session-note">В журнале могут быть доступны лишь некоторые правки.</p>}
+          {data?.partial && <p className="session-note">Часть правок восстановлена по журналу BB. Список может быть неполным.</p>}
           {isLoading && <p role="status" className="session-note">Собираем файлы…</p>}
           {error && <p role="alert" className="session-note">Не удалось получить список. Нажмите «Обновить».</p>}
           {!isLoading && !error && !data?.files.length && (
-            <p className="session-note">Сохранённые правки появятся после завершения хода.</p>
+            <p className="session-note">{data?.active
+              ? "Агент работает. Сохранённые правки появятся после завершения хода."
+              : "В журнале BB и снимках рабочей папки нет сохранённых правок."}</p>
           )}
           <ul className="session-files">
             {data?.files.map((item) => <FileRow key={item.path} threadId={threadId} item={item} selected={path === item.path}

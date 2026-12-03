@@ -29,6 +29,16 @@ export function reviewablePath(path: string): boolean {
     !/^(\.env($|[._-])|\.npmrc$|\.netrc$|\.pypirc$|id_(rsa|ed25519|ecdsa|dsa)$|credentials([._-]|$)|secrets?([._-]|$))|\.(pem|key|p12|pfx|kdbx)$/i.test(name);
 }
 
+export function recordedEditPath(value: string, workspace: string | null | undefined) {
+  const path = value.replaceAll("\\", "/");
+  const root = workspace?.replaceAll("\\", "/").replace(/\/+$/, "");
+  // Preserve the original identity when the journal points outside the BB workspace.
+  const relative = root && path.startsWith(root + "/") ? path.slice(root.length + 1) : path;
+  const check = relative.replace(/^(?:[a-z]:)?\/+/i, "");
+  if (relative.length > 4096 || /^[a-z]:[^/]|^[a-z][a-z0-9+.-]*:\/\//i.test(relative)) return null;
+  return reviewablePath(check) ? relative : null;
+}
+
 function absent(error: unknown): boolean {
   return ["ENOENT", "ENOTDIR", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "");
 }
