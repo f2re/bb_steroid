@@ -10,7 +10,7 @@
     "name": "Файлы сессии",
     "description": "Правки текущей переписки и отдельный чат для объяснений.",
     "branding": {
-      "icon": "Files"
+      "icon": "EditFile"
     },
     "server": "./server.ts",
     "app": "./app.tsx",

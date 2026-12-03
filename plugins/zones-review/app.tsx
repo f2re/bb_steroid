@@ -97,7 +97,7 @@ function Panel({ threadId }: { threadId: string }) {
           {isPending ? "Запускаем…" : "Проверить последний ход"}
         </button>
         <button type="button" title="Настроить зоны" aria-label="Настроить зоны" onClick={() => navigate.experimental_toSettings()}>
-          <Icon name="Settings2" aria-hidden="true" />
+          <Icon name="Settings" aria-hidden="true" />
         </button>
       </header>
       <div className="zones-scroll">
@@ -123,7 +123,7 @@ function Panel({ threadId }: { threadId: string }) {
 export default definePluginApp((app) => {
   app.slots.experimental_tab({
     context: { kind: "thread" }, availability: "fixed", id: "zones",
-    title: "Зоны ответственности", icon: "ShieldCheck", layout: "flush",
+    title: "Зоны ответственности", icon: "SecurityCheck", layout: "flush",
     component: ({ threadId }) => <Panel key={threadId} threadId={threadId} />,
   });
 });

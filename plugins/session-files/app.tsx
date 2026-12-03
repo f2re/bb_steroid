@@ -289,7 +289,7 @@ function SessionPanel({ threadId, environmentId }: { threadId: string; environme
 
 export default definePluginApp((app) => {
   app.slots.experimental_tab({
-    context: { kind: "thread" }, availability: "fixed", id: "files", title: "Файлы сессии", icon: "Files", layout: "flush",
+    context: { kind: "thread" }, availability: "fixed", id: "files", title: "Файлы сессии", icon: "EditFile", layout: "flush",
     component: ({ threadId, environment }) => (
       <SessionPanel key={threadId} threadId={threadId} environmentId={environment?.id ?? null} />
     ),

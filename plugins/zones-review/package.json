@@ -6,7 +6,7 @@
   "bb": {
     "name": "Зоны ответственности",
     "description": "Автоматическая проверка правок по правилам проекта и Git-истории.",
-    "branding": { "icon": "ShieldCheck" },
+    "branding": { "icon": "SecurityCheck" },
     "server": "./server.ts",
     "app": "./app.tsx",
     "host": "./host.ts",
