@@ -152,7 +152,7 @@ export function ChatCommentsOverlay() {
           </Button>
         </div>
 
-        <blockquote className="mb-3 max-h-28 overflow-y-auto rounded-md border-l-2 border-primary/60 bg-muted/40 px-3 py-2 text-xs whitespace-pre-wrap text-muted-foreground">
+        <blockquote className="mb-3 max-h-28 overflow-y-auto rounded-md border border-border bg-muted/40 px-3 py-2 text-xs whitespace-pre-wrap text-muted-foreground">
           {target.selectedText}
         </blockquote>
 
