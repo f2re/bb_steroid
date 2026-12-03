@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import {
   experimental_VoiceInputTextarea as VoiceInputTextarea,
   useBbContext,
@@ -9,6 +10,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { applyComment } from "@/lib/apply-comment";
 import {
   closeCommentTarget,
   formatQuotedComment,
@@ -44,6 +46,7 @@ export function ChatCommentsOverlay() {
   const [voiceActive, setVoiceActive] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const applying = useRef(false);
 
   const activeComposer = useMemo(
     () => (target ? resolveTargetComposer(target.composer, composers, threadId) : null),
@@ -63,32 +66,36 @@ export function ChatCommentsOverlay() {
     return () => cancelAnimationFrame(frame);
   }, [target]);
 
+  function dismiss() {
+    if (!applying.current && target) closeCommentTarget(target);
+  }
+
   const handleApply = async (sendImmediately: boolean) => {
-    if (!target || voiceActive || submitting) return;
+    if (!target || voiceActive || applying.current) return;
     if (!activeComposer) {
-      toast.error("Не найден активный чат-композер для вставки комментария");
+      toast.error("Не удалось открыть поле ввода этой переписки");
       return;
     }
     const cleanComment = comment.trim();
-    if (!cleanComment) {
-      toast.info("Введите или надиктуйте комментарий");
-      return;
-    }
+    if (!cleanComment) return;
 
-    const formatted = formatQuotedComment(target.selectedText, cleanComment);
+    applying.current = true;
     setSubmitting(true);
     try {
-      activeComposer.insert(formatted, { at: "end", block: true });
-      if (sendImmediately) {
-        await activeComposer.submit();
-      } else {
-        activeComposer.focus();
+      const formatted = formatQuotedComment(target.selectedText, cleanComment);
+      const result = await applyComment(activeComposer, formatted, sendImmediately, flushSync);
+      closeCommentTarget(target);
+      if (result !== "sent") activeComposer.focus();
+      if (result === "send-failed") {
+        // BB retains or restores the draft on failure. A new click in this dialog
+        // would insert a second copy, so return the user to the existing draft.
+        toast.error("Отправка не удалась. Комментарий остался в черновике.");
       }
-      closeCommentTarget();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      toast.error(`Не удалось применить комментарий: ${message}`);
+      toast.error(`Не удалось добавить комментарий. ${message}`);
     } finally {
+      applying.current = false;
       setSubmitting(false);
     }
   };
@@ -96,10 +103,10 @@ export function ChatCommentsOverlay() {
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Escape") {
       event.preventDefault();
-      closeCommentTarget();
+      dismiss();
       return;
     }
-    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !event.repeat && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void handleApply(event.shiftKey);
     }
@@ -117,7 +124,7 @@ export function ChatCommentsOverlay() {
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-4 sm:items-center"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
-          closeCommentTarget();
+          dismiss();
         }
       }}
     >
@@ -138,7 +145,8 @@ export function ChatCommentsOverlay() {
             size="icon"
             className="size-7 text-muted-foreground"
             aria-label="Закрыть"
-            onClick={closeCommentTarget}
+            disabled={submitting}
+            onClick={dismiss}
           >
             <Icon name="X" className="size-4" />
           </Button>
@@ -154,21 +162,19 @@ export function ChatCommentsOverlay() {
           onValueChange={setComment}
           onVoiceInputActiveChange={setVoiceActive}
           onKeyDown={handleKeyDown}
+          readOnly={submitting}
           rows={4}
           placeholder="Напишите или надиктуйте замечание для агента..."
           className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
         />
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="mt-3 flex flex-col gap-2">
           <span className="text-xs text-muted-foreground">
             {voiceActive
               ? "Идёт запись голоса..."
-              : "Ctrl+Enter — в черновик · Ctrl+Shift+Enter — отправить"}
+              : "Ctrl+Enter — продолжить · Ctrl+Shift+Enter — отправить"}
           </span>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={closeCommentTarget}>
-              Отмена
-            </Button>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Button
               type="button"
               variant="secondary"
@@ -176,7 +182,7 @@ export function ChatCommentsOverlay() {
               disabled={!canApply}
               onClick={() => void handleApply(false)}
             >
-              В черновик
+              Добавить и продолжить
             </Button>
             <Button
               type="button"
@@ -184,7 +190,7 @@ export function ChatCommentsOverlay() {
               disabled={!canApply}
               onClick={() => void handleApply(true)}
             >
-              Отправить
+              {submitting ? "Отправляем…" : "Добавить и отправить"}
             </Button>
           </div>
         </div>

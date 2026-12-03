@@ -39,8 +39,8 @@ export function openCommentTarget(target: CommentTarget): void {
   emit();
 }
 
-export function closeCommentTarget(): void {
-  if (state.target === null) return;
+export function closeCommentTarget(expected: CommentTarget): void {
+  if (state.target !== expected) return;
   state = { target: null };
   emit();
 }
