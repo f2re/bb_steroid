@@ -29,8 +29,8 @@
     "terminalCopyOnSelect": true
   },
   "completedTurns": {
-    "pi": "flat",
-    "acp-cursor": "flat"
+    "acp-cursor": "flat",
+    "pi": "flat"
   },
   "ui": {
     "sidebar.pluginPanelOrder": [
@@ -88,6 +88,25 @@
     },
     "next-step": {
       "enabled": true
+    },
+    "agent-graph": {
+      "windowHours": "12",
+      "maxThreads": "20",
+      "overviewTurns": "1",
+      "threadTurns": "8"
+    },
+    "antigravity-plus": {
+      "autoOpenSwarmBoard": true,
+      "commandDescriptionsEnabled": true,
+      "subagentsDisabled": false
+    },
+    "mcp-hub": {
+      "kimiCode": true,
+      "claudeCode": true,
+      "opencode": true,
+      "cursor": true,
+      "codex": true,
+      "injectOpencode": true
     }
   }
 }

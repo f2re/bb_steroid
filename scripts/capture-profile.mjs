@@ -30,12 +30,15 @@ const pluginSettings = {
   "bb--git": ["showGitChanges", "showCommitButton"],
   "bb--github-pr-status": ["showPullRequest"],
   "next-step": ["enabled"],
+  "agent-graph": ["windowHours", "maxThreads", "overviewTurns", "threadTurns"],
+  "antigravity-plus": ["autoOpenSwarmBoard", "commandDescriptionsEnabled", "subagentsDisabled"],
+  "mcp-hub": ["kimiCode", "claudeCode", "opencode", "cursor", "codex", "injectOpencode"],
 };
 const profile = {
   version: 1,
   appearance: pick(settings.appearance, ["themeId", "faviconColor"]),
   general: pick(settings.generalSettings, generalKeys),
-  completedTurns: settings.generalSettings.providerCompletedTurnDisplay,
+  completedTurns: Object.fromEntries(Object.entries(settings.generalSettings.providerCompletedTurnDisplay).sort()),
   ui: Object.fromEntries(Object.entries(pick(ui, uiKeys)).filter(([, entry]) => entry.revision > 0)
     .map(([key, entry]) => [key, entry.value])),
   keyboard: settings.keybindingOverrides,
