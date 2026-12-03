@@ -1,11 +1,18 @@
 import { z } from "zod";
+import { parsePatch } from "diff";
 import { fileChange } from "./contract.ts";
 
 const item = fileChange.pick({ path: true, status: true });
 const indexOutput = z.object({
   partial: z.boolean(),
-  files: z.array(item.extend({ count: z.number().int().positive() })),
+  files: z.array(item.extend({
+    count: z.number().int().positive(),
+    added: z.number().int().nonnegative().nullable(),
+    deleted: z.number().int().nonnegative().nullable(),
+  })),
 });
+export type SessionIndex = z.infer<typeof indexOutput>;
+export type SessionStats = { count: number; hasPartial: number | null; revision: number | null };
 const fileOutput = z.object({
   partial: z.boolean(),
   changes: z.array(fileChange),
@@ -28,21 +35,28 @@ export const sessionParts = `
   SELECT rowid, data FROM reports WHERE thread_id = ? ORDER BY rowid DESC LIMIT ${MAX_TURNS}
 `;
 export const sessionStats = `
-  SELECT count(*) AS count, max(json_extract(data, '$.partial')) AS hasPartial
-  FROM (SELECT data FROM reports WHERE thread_id = ? ORDER BY rowid DESC LIMIT ${MAX_TURNS + 1})
+  SELECT count(*) AS count, max(json_extract(data, '$.partial')) AS hasPartial, max(rowid) AS revision
+  FROM (SELECT rowid, data FROM reports WHERE thread_id = ? ORDER BY rowid DESC LIMIT ${MAX_TURNS + 1})
 `;
 export const indexQuery = `
-  WITH changes AS (
+  WITH changes AS MATERIALIZED (
     SELECT report.rowid AS turn, json_extract(edit.value, '$.path') AS path,
-           json_extract(edit.value, '$.status') AS status
+           json_extract(edit.value, '$.status') AS status,
+           session_patch_stats(json_extract(edit.value, '$.patch')) AS stats
     FROM (${sessionParts}) AS report, json_each(report.data, '$.files') AS edit
+  ), totals AS (
+    SELECT path, count(*) AS count,
+           CASE WHEN count(stats) = count(*) THEN sum(json_extract(stats, '$.added')) END AS added,
+           CASE WHEN count(stats) = count(*) THEN sum(json_extract(stats, '$.deleted')) END AS deleted
+    FROM changes GROUP BY path
   ), ranked AS (
-    SELECT path, status, count(*) OVER (PARTITION BY path) AS count,
+    SELECT path, status,
            row_number() OVER (PARTITION BY path ORDER BY turn DESC) AS position
     FROM changes
   )
-  SELECT path, status, count FROM ranked WHERE position = 1
-  ORDER BY path LIMIT ${MAX_SESSION_FILES}
+  SELECT ranked.path, ranked.status, totals.count, totals.added, totals.deleted
+  FROM ranked JOIN totals USING (path) WHERE position = 1
+  ORDER BY ranked.path LIMIT ${MAX_SESSION_FILES}
 `;
 export const fileQuery = `
   SELECT json_extract(edit.value, '$.path') AS path,
@@ -53,8 +67,31 @@ export const fileQuery = `
   ORDER BY report.rowid DESC
 `;
 
-export function hasPartial(stats: { count: number; hasPartial: number | null }) {
+export function hasPartial(stats: SessionStats) {
   return stats.count > MAX_TURNS || stats.hasPartial === 1;
+}
+
+export function patchStats(patch: unknown): string | null {
+  if (typeof patch !== "string" || !patch) return null;
+  try {
+    const parts = parsePatch(patch);
+    const hunks = parts[0]?.hunks;
+    const ranges = [...patch.matchAll(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)];
+    if (parts.length !== 1 || !hunks?.length ||
+        hunks.length !== ranges.length || hunks.some(({ oldLines, newLines }, index) =>
+          oldLines !== Number(ranges[index][1] ?? 1) || newLines !== Number(ranges[index][2] ?? 1))) return null;
+    let added = 0;
+    let deleted = 0;
+    for (const { lines } of hunks) {
+      for (const line of lines) {
+        if (line.startsWith("+")) added++;
+        if (line.startsWith("-")) deleted++;
+      }
+    }
+    return JSON.stringify({ added, deleted });
+  } catch {
+    return null;
+  }
 }
 
 export function boundPatches(changes: z.infer<typeof fileOutput>["changes"], incomplete: boolean) {

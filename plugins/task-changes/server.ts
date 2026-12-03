@@ -1,7 +1,7 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { hostContract, reportContract, reportTag, reviewSchema, type FileChange, type Report, type Snapshot } from "./contract.ts";
 import { recordedEditPath } from "./snapshot.ts";
-import { boundPatches, fileQuery, hasPartial, indexQuery, MAX_SESSION_FILES, sessionFile, sessionIndex, sessionStats } from "./session.ts";
+import { boundPatches, fileQuery, hasPartial, indexQuery, MAX_SESSION_FILES, patchStats, sessionFile, sessionIndex, sessionStats, type SessionIndex, type SessionStats } from "./session.ts";
 
 type ThreadResponse = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["spawn"]>>;
 
@@ -53,13 +53,23 @@ export default function plugin(bb: BbPluginApi) {
       return row ? JSON.parse(row.data) as Report : null;
     },
   });
-  const readStats = db.prepare<[string], { count: number; hasPartial: number | null }>(sessionStats);
-  const readIndex = db.prepare<[string], Omit<FileChange, "patch"> & { count: number }>(indexQuery);
+  db.function("session_patch_stats", { deterministic: true }, patchStats);
+  const readStats = db.prepare<[string], SessionStats>(sessionStats);
+  const readIndex = db.prepare<[string], SessionIndex["files"][number]>(indexQuery);
   const readFile = db.prepare<[string, string], FileChange>(fileQuery);
+  const indexCache = new Map<string, { revision: number | null; data: SessionIndex }>();
   bb.rpc.register(defineRpcContract({ sessionIndex, sessionFile }), {
     sessionIndex: ({ threadId }) => {
+      const stats = readStats.get(threadId)!;
+      const cached = indexCache.get(threadId);
+      if (cached?.revision === stats.revision) return cached.data;
       const files = readIndex.all(threadId);
-      return { files, partial: files.length >= MAX_SESSION_FILES || hasPartial(readStats.get(threadId)!) };
+      const data = { files, partial: files.length >= MAX_SESSION_FILES || hasPartial(stats) };
+      if (stats.revision !== null) {
+        if (indexCache.size >= 12 && !indexCache.has(threadId)) indexCache.delete(indexCache.keys().next().value!);
+        indexCache.set(threadId, { revision: stats.revision, data });
+      }
+      return data;
     },
     sessionFile: ({ threadId, path }) => boundPatches(readFile.all(threadId, path), hasPartial(readStats.get(threadId)!)),
   });

@@ -1,31 +1,36 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
-  definePluginApp, experimental_Diff as Diff, experimental_ProviderModelPicker as ModelPicker,
-  experimental_useRpcMutation as useMutation, experimental_useRpcQuery as useQuery, ThreadChat,
+  definePluginApp, experimental_Diff as Diff, experimental_Icon as Icon,
+  experimental_ProviderModelPicker as ModelPicker, experimental_useRpcMutation as useMutation,
+  experimental_useRpcQuery as useQuery, Markdown, ThreadChat,
 } from "@get-bb/plugin-sdk/app";
-import { api, type Change, type Review } from "./contract.ts";
+import { api, type SessionIndex } from "./contract.ts";
+import { quick, type Explanation } from "./quick-contract.ts";
 import "./app.css";
 
 type Selection = Parameters<NonNullable<React.ComponentProps<typeof ModelPicker>["onChange"]>>[0];
+type File = SessionIndex["files"][number];
+type Popup = {
+  anchor: HTMLButtonElement;
+  path: string;
+  pending: boolean;
+  job?: Explanation;
+};
 const defaultModel: Selection = { providerId: "codex", model: "gpt-6.2-sol", reasoningLevel: "low", serviceTier: "default" };
 const statusLabels = { added: "Добавлен", deleted: "Удалён", modified: "Изменён" };
-const defaultQuestion = "Кратко объясни, что здесь изменилось и почему выбран такой подход.";
+const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+const formatCount = new Intl.NumberFormat("ru", { maximumFractionDigits: 0 });
 
-function FileDiff({ threadId, path, onExplain }: { threadId: string; path: string; onExplain(): void }) {
+function FileDiff({ threadId, path }: { threadId: string; path: string }) {
   const { data, isLoading, error, refetch } = useQuery({ contract: api, method: "file", input: { threadId, path } });
   if (isLoading) return <p role="status" className="session-note">Загружаем изменения…</p>;
   if (error) return <p className="session-note">Сравнение недоступно. <button onClick={() => void refetch()}>Повторить</button></p>;
   if (!data?.changes.length) return <p className="session-note">Сравнение пока недоступно.</p>;
-  const changes = data.changes;
   return (
     <div className="session-diff">
-      <div className="session-diff-tools">
-        <span>{changes.length > 1 ? "От ранних правок к поздним" : "Сохранённые изменения"}</span>
-        <button type="button" className="session-control" onClick={onExplain}>Объяснить</button>
-      </div>
-      {changes.map((change, i) => (
+      {data.changes.map((change, i) => (
         <section className="session-change" key={i} aria-label={`Правка ${i + 1}`}>
-          {changes.length > 1 && <p className="session-note">Правка {i + 1} · {statusLabels[change.status]}</p>}
+          {data.changes.length > 1 && <p className="session-note">Правка {i + 1} · {statusLabels[change.status]}</p>}
           {change.patch ? <Diff patch={change.patch} path={path} /> : <p className="session-note">Построчное сравнение недоступно.</p>}
         </section>
       ))}
@@ -33,169 +38,248 @@ function FileDiff({ threadId, path, onExplain }: { threadId: string; path: strin
   );
 }
 
-function ExplainForm({ threadId, environmentId, path, onStarted }: {
-  threadId: string; environmentId: string | null; path: string; onStarted(review: Review): void;
+function Spinner() {
+  return <Icon name="LoaderCircle" className="session-spin" aria-hidden="true" />;
+}
+
+function ExplanationResult({ threadId, path, initial, retry, openChat, onSettled }: {
+  threadId: string; path: string; initial: Explanation; retry(): void; openChat(id: string): void; onSettled(result: Explanation): void;
 }) {
-  const [selection, select] = useState<Selection>(defaultModel);
-  const [question, setQuestion] = useState(defaultQuestion);
-  const [context, setContext] = useState("");
-  const [includeTask, setIncludeTask] = useState(false);
-  const { mutate, error, isPending } = useMutation({ contract: api, method: "start" });
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!question.trim() || !selection.model || !environmentId) return;
-    try {
-      const review = await mutate({
-        threadId, path, question, context, includeTask,
-        providerId: selection.providerId, model: selection.model,
-        reasoningLevel: selection.reasoningLevel ?? null, serviceTier: selection.serviceTier ?? null,
-      });
-      onStarted(review);
-    } catch { /* RPC error remains on the form. */ }
+  const waiting = initial.phase === "waiting";
+  const { data, error, refetch } = useQuery({
+    contract: quick, method: "explanation", input: { threadId, path, workerId: initial.workerId }, enabled: waiting,
+  });
+  const result = data ?? initial;
+  useEffect(() => {
+    if (result.phase !== "waiting" || error) return;
+    const timer = window.setInterval(() => { void refetch().catch(() => {}); }, 1700);
+    return () => window.clearInterval(timer);
+  }, [result.phase, error, refetch]);
+  useEffect(() => {
+    if (initial.phase !== "waiting") return;
+    if (error) onSettled({ ...initial, phase: "failed" });
+    else if (data && data.phase !== "waiting") onSettled(data);
+  }, [data, error, initial, onSettled]);
+  if (error || result.phase === "failed") {
+    return <p role="alert" className="session-popover-status">Ответ не получен. <button onClick={retry}>Повторить</button></p>;
   }
-
+  if (result.phase === "waiting") {
+    return <p role="status" className="session-popover-status"><Spinner /> Модель разбирает правки…</p>;
+  }
   return (
-    <form className="session-form" onSubmit={(event) => void submit(event)}>
-      <div className="session-form-source">
-        <span>Модель увидит сохранённые правки файла</span>
-        <code>{path}</code>
-      </div>
-      <label className="session-field">
-        <span>Вопрос</span>
-        <textarea rows={3} value={question} maxLength={1600} onChange={(event) => setQuestion(event.target.value)} />
-      </label>
-      <label className="session-check">
-        <input type="checkbox" checked={includeTask} onChange={(event) => setIncludeTask(event.target.checked)} />
-        Добавить последний запрос и ответ
-      </label>
-      <label className="session-field">
-        <span>Дополнительный контекст</span>
-        <textarea rows={2} value={context} maxLength={4000} onChange={(event) => setContext(event.target.value)}
-          placeholder="Что важно учесть в ответе" />
-      </label>
-      <div className="session-form-actions">
-        <div role="group" aria-label="Выбор модели">
-          <ModelPicker value={selection} onChange={select} disabled={isPending}
-            routing={environmentId ? { kind: "environment", environmentId } : undefined} />
-        </div>
-        <button type="submit" className="session-control session-primary"
-          disabled={isPending || !question.trim() || !selection.model || !environmentId}>
-          {isPending ? "Открываем чат…" : "Спросить"}
-        </button>
-      </div>
-      {error && <p role="alert" className="session-error">Не удалось начать разбор. Проверьте доступность модели и повторите запрос.</p>}
-    </form>
+    <>
+      <div className="session-explanation-text" aria-live="polite"><Markdown content={result.markdown ?? ""} /></div>
+      <footer className="session-popover-footer">
+        <span>{result.model}</span>
+        <button type="button" onClick={() => openChat(result.workerId)}>Продолжить в чате</button>
+      </footer>
+    </>
   );
 }
 
-function shortName(path: string) {
-  const cut = path.lastIndexOf("/");
-  return { name: path.slice(cut + 1), directory: cut === -1 ? "" : path.slice(0, cut) };
+function ExplanationPopup({ id, popup, threadId, close, retry, openChat, onSettled }: {
+  id: string; popup: Popup; threadId: string; close(): void; retry(): void; openChat(id: string): void; onSettled(result: Explanation): void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  const anchor = popup.anchor;
+
+  useEffect(() => {
+    const panel = ref.current;
+    if (!panel) return;
+    function position() {
+      if (!panel?.matches(":popover-open")) return;
+      const rect = anchor.getBoundingClientRect();
+      const width = panel.offsetWidth;
+      const height = panel.offsetHeight;
+      panel.style.left = `${Math.max(8, Math.min(rect.right - width, innerWidth - width - 8))}px`;
+      const below = rect.bottom + 6;
+      const above = rect.top - height - 6;
+      panel.style.top = `${below + height < innerHeight - 8 ? below : Math.max(8, above)}px`;
+    }
+    function toggle() {
+      if (!panel?.matches(":popover-open")) closeRef.current();
+      else position();
+    }
+    panel.showPopover();
+    position();
+    panel.focus({ preventScroll: true });
+    const resize = new ResizeObserver(position);
+    resize.observe(panel);
+    panel.addEventListener("toggle", toggle);
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    return () => {
+      resize.disconnect();
+      panel.removeEventListener("toggle", toggle);
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+      if (panel.matches(":popover-open")) panel.hidePopover();
+    };
+  }, [anchor]);
+
+  return (
+    <div ref={ref} id={id} popover="auto" tabIndex={-1} className="session-explanation" role="region" aria-label={`Объяснение правок в ${nameOf(popup.path)}`}>
+      <header>
+        <code title={popup.path}>{nameOf(popup.path)}</code>
+        <button type="button" className="session-icon-button" aria-label="Закрыть объяснение" onClick={() => { close(); anchor.focus(); }}>
+          <Icon name="X" aria-hidden="true" />
+        </button>
+      </header>
+      {popup.pending
+        ? <p role="status" className="session-popover-status"><Spinner /> Собираем контекст…</p>
+        : popup.job
+          ? <ExplanationResult key={popup.job.workerId} threadId={threadId} path={popup.path} initial={popup.job} retry={retry} openChat={openChat} onSettled={onSettled} />
+          : <p role="alert" className="session-popover-status">Не удалось запустить модель. <button onClick={retry}>Повторить</button></p>}
+    </div>
+  );
 }
 
-function FileRow({ threadId, item, selected, onSelect, onExplain }: {
-  threadId: string; item: Pick<Change, "path" | "status"> & { count: number };
-  selected: boolean; onSelect(): void; onExplain(): void;
+function Stats({ file }: { file: File }) {
+  return file.added == null || file.deleted == null
+    ? <span className="session-stats session-stats-missing" title="Сводное число строк недоступно" aria-label="Сводное число строк недоступно">—</span>
+    : (
+      <span className="session-stats" role="img" aria-label={`Добавлено ${file.added}, удалено ${file.deleted} строк`}>
+        <span className="session-added">+{formatCount.format(file.added)}</span>
+        <span className="session-deleted">−{formatCount.format(file.deleted)}</span>
+      </span>
+    );
+}
+
+function FileRow({ threadId, file, selected, explaining, pending, popupId, canExplain, onSelect, explain }: {
+  threadId: string; file: File; selected: boolean; explaining: boolean; pending: boolean; popupId: string;
+  canExplain: boolean; onSelect(): void; explain(anchor: HTMLButtonElement): void;
 }) {
-  const { name, directory } = shortName(item.path);
+  const cut = file.path.lastIndexOf("/");
+  const directory = cut === -1 ? "" : file.path.slice(0, cut);
   return (
     <li className="session-file">
-      <button type="button" className="session-file-toggle" onClick={onSelect} aria-expanded={selected} title={item.path}>
-        <span className="session-file-path">
-          <strong>{name}</strong>
-          {directory && <small>{directory}</small>}
-        </span>
-        <span className="session-file-stat" data-status={item.status}>
-          {statusLabels[item.status]}{item.count > 1 ? ` · ${item.count}` : ""}
-        </span>
-      </button>
-      {selected && <FileDiff threadId={threadId} path={item.path} onExplain={onExplain} />}
+      <div className="session-file-row" data-expanded={selected}>
+        <button type="button" className="session-file-toggle" title={file.path} onClick={onSelect} aria-expanded={selected}>
+          <Icon name={selected ? "ChevronDown" : "ChevronRight"} className="session-chevron" aria-hidden="true" />
+          <span className="session-file-path">
+            <strong>{nameOf(file.path)}</strong>
+            {directory && <small dir="ltr">{directory}</small>}
+          </span>
+        </button>
+        <Stats file={file} />
+        <button type="button" className="session-icon-button session-explain-button" aria-expanded={explaining}
+          aria-controls={explaining ? popupId : undefined} disabled={!canExplain}
+          aria-label={`Объяснить ${nameOf(file.path)}`} title="Объяснить изменения"
+          onClick={(event) => explain(event.currentTarget)}>
+          {pending ? <Spinner /> : <Icon name="Sparkles" aria-hidden="true" />}
+        </button>
+      </div>
+      {selected && <FileDiff threadId={threadId} path={file.path} />}
     </li>
   );
 }
 
 function SessionPanel({ threadId, environmentId }: { threadId: string; environmentId: string | null }) {
-  const [active, setActive] = useState<"files" | "chat">("files");
   const [path, setPath] = useState<string | null>(null);
-  const [review, setReview] = useState<Review | null>(null);
-  const [draft, setDraft] = useState<string | null>(null);
+  const [popup, setPopup] = useState<Popup | null>(null);
+  const [chatId, setChatId] = useState<string | null>(null);
+  const [selection, select] = useState<Selection>(defaultModel);
+  const [context, setContext] = useState("");
+  const [showContext, toggleContext] = useState(false);
+  const popupId = useId();
+  const requestNumber = useRef(0);
   const { data, isLoading, error, refetch } = useQuery({ contract: api, method: "session", input: { threadId } });
-  const chat = review ?? data?.review;
+  const { mutate: request } = useMutation({ contract: quick, method: "requestExplanation" });
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refetch().catch(() => {});
+      if (document.visibilityState === "visible" && !chatId) void refetch().catch(() => {});
     }, 8_000);
     return () => window.clearInterval(timer);
-  }, [refetch]);
+  }, [refetch, chatId]);
 
-  function ask(filePath: string) {
-    setPath(filePath);
-    setDraft(filePath);
-    setActive("chat");
+  function close() {
+    requestNumber.current++;
+    setPopup(null);
   }
+
+  function ask(filePath: string, anchor: HTMLButtonElement) {
+    const id = ++requestNumber.current;
+    setPopup({ path: filePath, anchor, pending: true });
+    const { providerId, model, reasoningLevel, serviceTier } = selection;
+    void request({
+      threadId, path: filePath, providerId, model, reasoningLevel: reasoningLevel ?? null,
+      serviceTier: serviceTier ?? null, context,
+    }).then((job) => {
+      if (requestNumber.current === id) setPopup({ path: filePath, anchor, pending: false, job });
+    }).catch(() => {
+      if (requestNumber.current === id) setPopup({ path: filePath, anchor, pending: false });
+    });
+  }
+
+  if (chatId) return (
+    <div className="session-panel">
+      <header className="session-toolbar"><button type="button" onClick={() => setChatId(null)}>← К файлам</button></header>
+      <div className="session-embedded"><ThreadChat key={chatId} threadId={chatId} variant="compact" /></div>
+    </div>
+  );
 
   return (
     <div className="session-panel">
-      <nav className="session-nav" aria-label="Режим вкладки">
-        <button type="button" aria-pressed={active === "files"} onClick={() => setActive("files")}>
-          Правки {data?.files.length ? <span>{data.files.length}</span> : null}
-        </button>
-        <button type="button" aria-pressed={active === "chat"} onClick={() => setActive("chat")}>Объяснения</button>
-        {active === "files" && <button type="button" className="session-refresh" onClick={() => void refetch()}>Обновить</button>}
-      </nav>
-      {active === "files" && (
-        <div className="session-scroll">
-          {data?.partial && <p className="session-note">Часть правок восстановлена по журналу BB. Список может быть неполным.</p>}
-          {isLoading && <p role="status" className="session-note">Собираем файлы…</p>}
-          {error && <p role="alert" className="session-note">Не удалось получить список. Нажмите «Обновить».</p>}
-          {!isLoading && !error && !data?.files.length && (
-            <p className="session-note">{data?.active
-              ? "Агент работает. Сохранённые правки появятся после завершения хода."
-              : "В журнале BB и снимках рабочей папки нет сохранённых правок."}</p>
-          )}
-          <ul className="session-files">
-            {data?.files.map((item) => <FileRow key={item.path} threadId={threadId} item={item} selected={path === item.path}
-              onSelect={() => setPath(path === item.path ? null : item.path)} onExplain={() => ask(item.path)} />)}
-          </ul>
+      <header className="session-toolbar">
+        <span className="session-title">Правки {data?.files.length ? <span>{data.files.length}</span> : null}</span>
+        <div className="session-tools" role="group" aria-label="Настройки объяснения">
+          <ModelPicker value={selection} onChange={select} align="end"
+            routing={environmentId ? { kind: "environment", environmentId } : undefined} />
+          <button type="button" title="Дополнительный контекст" aria-label="Дополнительный контекст"
+            className="session-icon-button" aria-expanded={showContext} onClick={() => toggleContext(!showContext)}>
+            <Icon name="SlidersHorizontal" aria-hidden="true" />
+          </button>
+          <button type="button" title="Обновить список" aria-label="Обновить список" className="session-icon-button"
+            onClick={() => void refetch()}>
+            <Icon name="RefreshCw" aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+      {showContext && (
+        <div className="session-context">
+          <label>
+            Дополнительный контекст
+            <textarea rows={2} value={context} maxLength={4000} onChange={(event) => setContext(event.target.value)}
+              placeholder="Что важно учесть в объяснении" />
+          </label>
+          <p>Модель также получит запрос задачи, ответ агента и связанные правки.</p>
+          {data?.review && <button type="button" onClick={() => setChatId(data.review!.id)}>Предыдущий чат</button>}
         </div>
       )}
-      {active === "chat" && draft && (
-        <div className="session-scroll">
-          {chat && <button type="button" className="session-back" onClick={() => setDraft(null)}>Вернуться к разбору</button>}
-          <ExplainForm key={draft} threadId={threadId} environmentId={environmentId} path={draft}
-            onStarted={(next) => { setReview(next); setDraft(null); }} />
-        </div>
-      )}
-      {active === "chat" && !draft && chat && (
-        <div className="session-chat">
-          <div className="session-chat-source">
-            <code title={chat.path}>{chat.path}</code>
-            <span>{chat.model}{chat.includeTask ? " · с запросом и ответом" : ""}{chat.hasContext ? " · с контекстом" : ""}</span>
-            <button type="button" className="session-control" onClick={() => ask(chat.path)}>Новый разбор</button>
-          </div>
-          <div className="session-embedded">
-            <ThreadChat key={chat.id} threadId={chat.id} variant="compact" />
-          </div>
-        </div>
-      )}
-      {active === "chat" && !draft && !chat && (
-        <p className="session-note">{path ? <button onClick={() => ask(path)}>Запросить объяснение</button>
-          : "Откройте файл на вкладке «Правки» и нажмите «Объяснить»."}</p>
-      )}
+      <div className="session-scroll">
+        {data?.partial && <p className="session-note">Часть правок восстановлена по журналу BB.</p>}
+        {isLoading && <p role="status" className="session-note">Собираем файлы…</p>}
+        {error && <p role="alert" className="session-note">Не удалось получить список. <button onClick={() => void refetch()}>Повторить</button></p>}
+        {!isLoading && !error && !data?.files.length && (
+          <p className="session-note">{data?.active
+            ? "Агент работает. Сохранённые правки появятся после завершения хода."
+            : "В журнале BB и снимках рабочей папки нет сохранённых правок."}</p>
+        )}
+        <ul className="session-files">
+          {data?.files.map((file) => (
+            <FileRow key={file.path} threadId={threadId} file={file} selected={path === file.path}
+              explaining={popup?.path === file.path} pending={popup?.path === file.path && (popup.pending || popup.job?.phase === "waiting")}
+              canExplain={Boolean(selection.model && environmentId)} popupId={popupId}
+              onSelect={() => setPath(path === file.path ? null : file.path)}
+              explain={(anchor) => popup?.path === file.path ? close() : ask(file.path, anchor)} />
+          ))}
+        </ul>
+      </div>
+      {popup && <ExplanationPopup key={popup.path} id={popupId} popup={popup} close={close} threadId={threadId}
+        retry={() => ask(popup.path, popup.anchor)}
+        openChat={(id) => { close(); setChatId(id); }}
+        onSettled={(job) => setPopup((current) => current?.job?.workerId === job.workerId && current.job.phase === "waiting"
+          ? { ...current, job } : current)} />}
     </div>
   );
 }
 
 export default definePluginApp((app) => {
   app.slots.experimental_tab({
-    context: { kind: "thread" },
-    availability: "fixed",
-    id: "files",
-    title: "Файлы сессии",
-    icon: "Files",
-    layout: "flush",
+    context: { kind: "thread" }, availability: "fixed", id: "files", title: "Файлы сессии", icon: "Files", layout: "flush",
     component: ({ threadId, environment }) => (
       <SessionPanel key={threadId} threadId={threadId} environmentId={environment?.id ?? null} />
     ),
