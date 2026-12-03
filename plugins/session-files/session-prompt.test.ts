@@ -19,6 +19,7 @@ test("session review includes explicit scope, file inventory and patch coverage"
   assert.equal(actual.files[1].path, "tools/deploy.sh");
   assert.match(prompt, /why the change was made only when the evidence supplies a reason/);
   assert.match(prompt, /A change in another directory.*does not prove a violation/);
+  assert.match(prompt, /do not claim they did not exist or were never run/);
 });
 
 test("large sessions distribute diff inspection across directories", () => {
