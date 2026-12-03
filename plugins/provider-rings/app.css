@@ -1,0 +1,125 @@
+.provider-rings-root {
+  flex: none;
+}
+
+.provider-rings {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 0 3px;
+  margin-inline: auto;
+  width: var(--bb-sidebar-control-size, 28px);
+  border-block-start: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.provider-rings-button {
+  --quota-color: light-dark(#178247, #70d7a1);
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--bb-sidebar-control-size, 28px);
+  height: var(--bb-sidebar-control-size, 28px);
+  padding: 0;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.provider-rings-button:hover,
+.provider-rings-button:focus-visible {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.provider-rings-button:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
+}
+
+.provider-rings-button[data-tone="unknown"] { --quota-color: currentColor; }
+.provider-rings-button[data-tone="medium"] { --quota-color: light-dark(#976000, #f6c669); }
+.provider-rings-button[data-tone="low"] { --quota-color: light-dark(#bb384d, #fd8492); }
+
+.provider-rings-dial {
+  position: absolute;
+  inset: 1px;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  pointer-events: none;
+}
+
+.provider-rings-dial circle {
+  fill: none;
+  stroke: var(--quota-color);
+  stroke-width: 1.65px;
+}
+
+.provider-rings-track { opacity: .24; }
+.provider-rings-button[data-tone="low"] .provider-rings-track { opacity: .43; }
+
+.provider-rings-arc {
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 1.4px var(--quota-color));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .provider-rings-arc { transition: stroke-dasharray 220ms ease, stroke 180ms ease; }
+}
+
+.provider-rings-logo,
+.provider-rings-logo svg,
+.provider-rings-logo img {
+  width: 14px;
+  height: 14px;
+}
+
+.provider-rings-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(300px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 12px;
+  background: var(--color-popover, Canvas);
+  color: var(--color-popover-foreground, CanvasText);
+  border: 1px solid var(--color-border, GrayText);
+  border-radius: 8px;
+  box-shadow: 0 8px 25px #0004;
+  font-size: 13px;
+}
+
+.provider-rings-popup header,
+.provider-rings-window {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 3px 10px;
+}
+
+.provider-rings-popup header small {
+  max-width: 125px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.provider-rings-popup small,
+.provider-rings-popup p {
+  font-size: 12px;
+  color: var(--color-muted-foreground, GrayText);
+}
+
+.provider-rings-popup p { margin-top: 8px; }
+.provider-rings-popup ul { margin: 8px 0 0; padding: 0; }
+
+.provider-rings-window {
+  border-top: 1px solid var(--color-border, GrayText);
+  padding: 7px 0;
+  list-style: none;
+}
+
+.provider-rings-window:last-child { padding-bottom: 0; }
+.provider-rings-window small { grid-column: 1 / -1; }
+.provider-rings-window strong { font-variant-numeric: tabular-nums; }
