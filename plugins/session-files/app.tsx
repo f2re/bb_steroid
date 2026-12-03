@@ -12,7 +12,7 @@ type Selection = Parameters<NonNullable<React.ComponentProps<typeof ModelPicker>
 type File = SessionIndex["files"][number];
 type Popup = {
   anchor: HTMLButtonElement;
-  path: string;
+  path: string | null;
   pending: boolean;
   job?: Explanation;
 };
@@ -43,7 +43,7 @@ function Spinner() {
 }
 
 function ExplanationResult({ threadId, path, initial, retry, openChat, onSettled }: {
-  threadId: string; path: string; initial: Explanation; retry(): void; openChat(id: string): void; onSettled(result: Explanation): void;
+  threadId: string; path: string | null; initial: Explanation; retry(): void; openChat(id: string): void; onSettled(result: Explanation): void;
 }) {
   const waiting = initial.phase === "waiting";
   const { data, error, refetch } = useQuery({
@@ -120,9 +120,9 @@ function ExplanationPopup({ id, popup, threadId, close, retry, openChat, onSettl
   }, [anchor]);
 
   return (
-    <div ref={ref} id={id} popover="auto" tabIndex={-1} className="session-explanation" role="region" aria-label={`Объяснение правок в ${nameOf(popup.path)}`}>
+    <div ref={ref} id={id} popover="auto" tabIndex={-1} className="session-explanation" role="region" aria-label={popup.path ? `Объяснение правок в ${nameOf(popup.path)}` : "Разбор всех правок"}>
       <header>
-        <code title={popup.path}>{nameOf(popup.path)}</code>
+        {popup.path ? <code title={popup.path}>{nameOf(popup.path)}</code> : <strong>Разбор всех правок</strong>}
         <button type="button" className="session-icon-button" aria-label="Закрыть объяснение" onClick={() => { close(); anchor.focus(); }}>
           <Icon name="X" aria-hidden="true" />
         </button>
@@ -200,7 +200,7 @@ function SessionPanel({ threadId, environmentId }: { threadId: string; environme
     setPopup(null);
   }
 
-  function ask(filePath: string, anchor: HTMLButtonElement) {
+  function ask(filePath: string | null, anchor: HTMLButtonElement) {
     const id = ++requestNumber.current;
     setPopup({ path: filePath, anchor, pending: true });
     const { providerId, model, reasoningLevel, serviceTier } = selection;
@@ -224,7 +224,17 @@ function SessionPanel({ threadId, environmentId }: { threadId: string; environme
   return (
     <div className="session-panel">
       <header className="session-toolbar">
-        <span className="session-title">Правки {data?.files.length ? <span>{data.files.length}</span> : null}</span>
+        <div className="session-toolbar-review">
+          <span className="session-title">Правки {data?.files.length ? <span>{data.files.length}</span> : null}</span>
+          <button type="button" className="session-review-all"
+            disabled={!data?.files.length || !selection.model || !environmentId}
+            aria-expanded={popup?.path === null} aria-controls={popup?.path === null ? popupId : undefined}
+            onClick={({ currentTarget }) => popup?.path === null ? close() : ask(null, currentTarget)}>
+            {popup?.path === null && (popup.pending || popup.job?.phase === "waiting")
+              ? <Spinner /> : <Icon name="Sparkles" aria-hidden="true" />}
+            Разобрать все
+          </button>
+        </div>
         <div className="session-tools" role="group" aria-label="Настройки объяснения">
           <ModelPicker value={selection} onChange={select} align="end"
             routing={environmentId ? { kind: "environment", environmentId } : undefined} />
@@ -243,7 +253,7 @@ function SessionPanel({ threadId, environmentId }: { threadId: string; environme
           <label>
             Дополнительный контекст
             <textarea rows={2} value={context} maxLength={4000} onChange={(event) => setContext(event.target.value)}
-              placeholder="Что важно учесть в объяснении" />
+              placeholder="Что важно учесть или где заканчивается задача" />
           </label>
           <p>Модель также получит запрос задачи, ответ агента и связанные правки.</p>
           {data?.review && <button type="button" onClick={() => setChatId(data.review!.id)}>Предыдущий чат</button>}

@@ -3,6 +3,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { z } from "zod";
 import { quick, type Explanation } from "./quick-contract.ts";
 import { buildFileExplanationPrompt, rankRelatedFiles } from "./explain-prompt.ts";
+import { buildSessionExplanationPrompt, representativeFiles } from "./session-prompt.ts";
 import type { Change, SessionIndex } from "./contract.ts";
 
 const JOB_PREFIX = "explain:";
@@ -17,7 +18,7 @@ export function registerQuickExplanations(bb: BbPluginApi, dependencies: {
   getIndex(threadId: string, signal: AbortSignal): Promise<SessionIndex>;
 }) {
   const pending = new Map<string, Promise<Explanation>>();
-  const keyFor = (threadId: string, path: string) => JOB_PREFIX + threadId + ":" + digest(path);
+  const keyFor = (threadId: string, path: string | null) => JOB_PREFIX + threadId + ":" + (path === null ? "session" : digest(path));
 
   async function state(job: Job, signal: AbortSignal): Promise<Explanation> {
     const base = { workerId: job.workerId, model: job.model };
@@ -38,15 +39,49 @@ export function registerQuickExplanations(bb: BbPluginApi, dependencies: {
     }
   }
 
-  async function contextMessages(threadId: string, filePath: string, signal: AbortSignal) {
+  async function contextMessages(threadId: string, filePath: string | null, signal: AbortSignal) {
     const { rows } = await bb.sdk.threads.timeline({ threadId, segmentLimit: "10", signal });
     const messages = rows.flatMap((row) => row.kind === "turn" && row.children ? row.children : [row])
       .flatMap((row) => row.kind === "conversation" && row.text
         ? [{ role: row.role, text: row.text.slice(0, 1800) }] : []);
+    if (!filePath) return messages.slice(-8);
     const fileName = filePath.split("/").at(-1)!.toLowerCase();
     const mentionsFile = messages.filter(({ text }) => text.toLowerCase().includes(fileName));
     const selected = new Set([...messages.slice(-4), ...mentionsFile.slice(-2)]);
     return messages.filter((message) => selected.has(message));
+  }
+
+  async function firstUserRequests(threadId: string, signal: AbortSignal) {
+    const rows = await bb.sdk.threads.events.list({
+      threadId, types: ["client/turn/requested"], order: "asc", limit: "12", signal,
+    });
+    return rows.flatMap((row) => row.type === "client/turn/requested" && row.data.initiator === "user"
+      ? [row.data.input.flatMap((part) => part.type === "text" && part.visibility !== "agent-only" ? [part.text] : []).join("\n")]
+      : []).filter(Boolean).slice(0, 4);
+  }
+
+  async function sessionPrompt(threadId: string, index: SessionIndex, context: string,
+    messages: Awaited<ReturnType<typeof contextMessages>>,
+    environment: { path: string | null; hostId: string | null }, signal: AbortSignal) {
+    const selected = representativeFiles(index.files);
+    const histories: Awaited<ReturnType<typeof dependencies.getFile>>[] = [];
+    const requests = firstUserRequests(threadId, signal).catch(() => []);
+    const workspaceRules = environment.path && environment.hostId
+      ? bb.sdk.files.read({
+        rootPath: environment.path, path: environment.path.replace(/[\\/]$/, "") + "/AGENTS.md",
+        hostId: environment.hostId, signal,
+      }).then((file) => file.contentEncoding === "utf8" ? file.content.slice(0, 4000) : null).catch(() => null)
+      : Promise.resolve(null);
+    for (let i = 0; i < selected.length; i += 6) {
+      const group = await Promise.all(selected.slice(i, i + 6).map(({ path }) =>
+        dependencies.getFile(threadId, path, signal).catch(() => ({ changes: [], partial: true }))));
+      histories.push(...group);
+      signal.throwIfAborted();
+    }
+    return buildSessionExplanationPrompt({
+      index, context, messages, requests: await requests, workspaceRules: await workspaceRules,
+      histories: histories.map((history, i) => ({ path: selected[i].path, ...history })),
+    });
   }
 
   async function request(input: Request, key: string, signal: AbortSignal): Promise<Explanation> {
@@ -56,21 +91,29 @@ export function registerQuickExplanations(bb: BbPluginApi, dependencies: {
     if (!thread.environmentId || thread.visibility !== "visible") throw new Error("Рабочая папка недоступна.");
     const [environment, history, index, messages] = await Promise.all([
       bb.sdk.environments.get({ environmentId: thread.environmentId, signal }),
-      getFile(threadId, path, signal),
+      path === null ? null : getFile(threadId, path, signal),
       getIndex(threadId, signal),
       contextMessages(threadId, path, signal).catch(() => []),
     ]);
-    if (!environment.hostId || !history.changes.length) throw new Error("Нет сохранённых правок этого файла.");
+    if (!environment.hostId || !index.files.length) {
+      throw new Error("Нет сохранённых правок для разбора.");
+    }
 
-    const related = rankRelatedFiles(path, index.files).slice(0, 22);
-    const neighborHistory = await Promise.all(related.slice(0, 4).map(async ({ path }) => {
-      const history = await getFile(threadId, path, signal).catch(() => null);
-      return { path, changes: history?.changes };
-    }));
-    const prompt = buildFileExplanationPrompt({
-      path, changes: history.changes, messages, context, partial: history.partial || index.partial,
-      relatedFiles: [...neighborHistory, ...related.slice(4).map(({ path }) => ({ path }))],
-    });
+    let prompt: string;
+    if (path === null) {
+      prompt = await sessionPrompt(threadId, index, context, messages, environment, signal);
+    } else {
+      if (!history?.changes.length) throw new Error("Нет сохранённых правок этого файла.");
+      const related = rankRelatedFiles(path, index.files).slice(0, 22);
+      const neighborHistory = await Promise.all(related.slice(0, 4).map(async ({ path }) => {
+        const history = await getFile(threadId, path, signal).catch(() => null);
+        return { path, changes: history?.changes };
+      }));
+      prompt = buildFileExplanationPrompt({
+        path, changes: history.changes, messages, context, partial: history.partial || index.partial,
+        relatedFiles: [...neighborHistory, ...related.slice(4).map(({ path }) => ({ path }))],
+      });
+    }
     signal.throwIfAborted();
 
     const signature = digest(JSON.stringify({ prompt, providerId, model, reasoningLevel, serviceTier }));
@@ -83,7 +126,7 @@ export function registerQuickExplanations(bb: BbPluginApi, dependencies: {
     const worker = await bb.sdk.threads.spawn({
       projectId: thread.projectId,
       environment: { type: "host", hostId: environment.hostId, workspace: { type: "personal" } },
-      title: "Объяснение правок",
+      title: path === null ? "Разбор всех правок" : "Объяснение правок",
       lifecycleOwnerThreadId: thread.id,
       visibility: "hidden",
       providerId, model,
@@ -93,7 +136,9 @@ export function registerQuickExplanations(bb: BbPluginApi, dependencies: {
       pluginMetadata: { sourceThreadId: threadId },
       input: [
         { type: "text", mentions: [], visibility: "agent-only", text: prompt },
-        { type: "text", mentions: [], text: "Explain the selected file's role in this change. Answer in Russian." },
+        { type: "text", mentions: [], text: path === null
+          ? "Summarize all recorded changes and review responsibility boundaries. Answer in Russian."
+          : "Explain the selected file's role in this change. Answer in Russian." },
       ],
     });
     const job = { signature, workerId: worker.id, model };

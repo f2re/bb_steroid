@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const target = z.object({
   threadId: z.string().min(1).max(180),
-  path: z.string().min(1).max(4096),
+  path: z.string().min(1).max(4096).nullable(),
 });
 
 const explanation = z.object({
