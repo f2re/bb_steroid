@@ -1,0 +1,98 @@
+.gw-theme {
+  --gw-muted: var(--color-muted-foreground);
+  --gw-line: var(--color-border);
+  --gw-open: light-dark(#305b94, #a3c5f6);
+  --gw-done: light-dark(#176243, #92d7af);
+  --gw-attention: light-dark(#83540a, #f4cb7a);
+  --gw-danger: light-dark(#a12d4b, #f3a1b2);
+  color: var(--color-foreground);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.gw-muted { color: var(--color-muted-foreground); }
+.gw-strip { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 8px; border-bottom: 1px solid var(--gw-line); }
+.gw-strip button, .gw-row, .gw-actions button, .gw-text { cursor: pointer; }
+.gw-strip button:focus-visible, .gw-pane :is(button, input):focus-visible, .gw-linked button:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: -1px;
+}
+.gw-strip-launch, .gw-overflow { flex: none; display: inline-flex; gap: 4px; align-items: center; padding: 3px 5px; border-radius: 4px; }
+.gw-strip-launch svg { width: 13px; height: 13px; }
+.gw-overflow { color: var(--gw-muted); font-variant-numeric: tabular-nums; }
+.gw-dots { display: flex; gap: 1px; min-width: 0; overflow: auto; scrollbar-width: thin; }
+.gw-dot { display: grid; place-items: center; flex: 0 0 24px; min-height: 24px; border-radius: 4px; }
+.gw-dot[data-linked="true"] .gw-signal { outline: 1px solid currentColor; outline-offset: 2px; }
+.gw-strip button:hover, .gw-row:hover, .gw-row[aria-current="true"], .gw-actions button:not(:disabled):hover { background: var(--color-muted); }
+.gw-signal {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+  background: color-mix(in srgb, currentColor 12%, var(--color-background));
+  color: var(--gw-muted);
+}
+.gw-signal svg { width: 11px; height: 11px; }
+.gw-signal[data-tone="open"] { color: var(--gw-open); }
+.gw-signal[data-tone="danger"] { color: var(--gw-danger); }
+.gw-signal[data-tone="attention"] { color: var(--gw-attention); }
+.gw-signal[data-tone="done"] { color: var(--gw-done); }
+
+.gw-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  background: var(--color-background);
+}
+.gw-list, .gw-detail { flex: 1 1 0; min-height: 0; min-width: 0; overflow: auto; }
+.gw-list { padding: 6px; }
+.gw-detail { padding: 8px; border-top: 1px solid var(--gw-line); }
+.gw-list > header { position: sticky; z-index: 1; top: -6px; padding: 0 0 5px; background: var(--color-background); }
+.gw-list > header label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 5px;
+  border: 1px solid var(--gw-line);
+  border-radius: 4px;
+}
+.gw-list > header svg, .gw-actions svg, .gw-linked li > svg, .gw-link-mark { flex: none; width: 13px; height: 13px; }
+.gw-list input { width: 100%; min-width: 0; padding: 4px 0; background: transparent; }
+.gw-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px;
+  text-align: start;
+  border-radius: 4px;
+}
+.gw-row-label { display: grid; flex: 1; min-width: 0; }
+.gw-row-label :is(strong, small), .gw-chat-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gw-row-label strong { font-weight: 550; }
+.gw-row-label small { font-size: 10px; color: var(--gw-muted); }
+.gw-link-mark { color: var(--gw-muted); }
+.gw-detail-heading { display: flex; align-items: flex-start; gap: 6px; }
+.gw-detail-heading h2 { margin: 2px 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.gw-detail-heading p { margin: 0; overflow-wrap: anywhere; }
+.gw-actions { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0; }
+.gw-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px solid var(--gw-line);
+  border-radius: 4px;
+}
+.gw-actions button:disabled { opacity: .55; cursor: default; }
+.gw-text { text-decoration: underline; text-underline-offset: 2px; text-align: start; }
+.gw-linked h3, .gw-context h3 { margin: 8px 0 3px; font-size: 12px; font-weight: 600; }
+.gw-linked ul { margin: 0; padding: 0; list-style: none; }
+.gw-linked li { display: grid; grid-template-columns: 13px minmax(0, 1fr) auto; align-items: center; gap: 2px 5px; padding-block: 2px; min-width: 0; }
+.gw-linked li small { font-size: 10px; text-align: end; }
+.gw-current-request { grid-column: 2 / -1; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gw-context p { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }

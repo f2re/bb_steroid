@@ -11,6 +11,8 @@ export const entry = target.extend({
   completed: z.number().int().nonnegative(), tasks: z.number().int().nonnegative(),
 });
 const chat = z.object({ id: z.string(), title: z.string(), status: z.string(), updatedAt: z.number() });
+const thread = z.object({ threadId: z.string().min(1).max(160) });
+const savedItem = entry.pick({ projectId: true, iid: true, kind: true, project: true, title: true, url: true, state: true });
 const checkout = z.object({
   id: z.string(), projectId: z.string(), project: z.string(), repo: z.string().nullable(), branch: z.string().nullable(),
   label: z.string(), status: z.string(), updatedAt: z.number(), worktree: z.boolean(), chats: z.array(chat),
@@ -43,6 +45,15 @@ export const api = defineRpcContract({
   refresh: { input: z.object({}), output: z.object({ ok: z.boolean() }) },
   detail: { input: target, output: detail, tags: (input) => [targetKey(input)] },
   comment: { input: comment, output: note },
+  threadLinks: { input: thread, output: z.array(savedItem), tags: ({ threadId }) => [threadLinksTag(threadId)] },
+  linkedChats: {
+    input: target, output: z.array(chat.extend({ archived: z.boolean(), currentRequest: z.string().nullable() })),
+    tags: (input) => [linkedChatsTag(input)],
+  },
+  setThreadLink: {
+    input: thread.extend({ item: target, linked: z.boolean() }),
+    output: z.array(savedItem),
+  },
   analyze: { input: z.object({ target: target.nullable(), model }), output: analysis },
   analysis: {
     input: z.object({ signature: z.string().regex(/^[a-f0-9]{64}$/) }),
@@ -72,5 +83,8 @@ export type Remote = z.infer<typeof remote>;
 export type Checkout = z.infer<typeof checkout>;
 export type Note = z.infer<typeof note>;
 export type Analysis = z.infer<typeof analysis>;
+export type SavedItem = z.infer<typeof savedItem>;
 
 export const targetKey = ({ projectId, kind, iid }: Target) => `${projectId}:${kind === "mr" ? "mr" : "issue"}:${iid}`;
+export const threadLinksTag = (threadId: string) => "thread-link:" + threadId;
+export const linkedChatsTag = (item: Target) => "item-links:" + targetKey(item);

@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { api, hostApi, hostname, targetKey, type Analysis, type Checkout, type Detail, type Feed } from "./contract.ts";
 import { analysisPrompt } from "./analysis-prompt.ts";
+import { createThreadLinks } from "./thread-links.ts";
 
 const POLL = 150_000;
 const CACHE = "feed-v1";
@@ -14,6 +15,7 @@ export default function plugin(bb: BbPluginApi) {
     gitlabHost: { type: "string", label: "Хост GitLab", description: "Имя хоста с активным входом через glab на основной машине BB.", default: "" },
     projects: { type: "string", label: "Проекты для обзора", description: "До шести полных путей group/project через запятую. Открытые задачи проектов войдут в ленту.", default: "" },
   });
+  const links = createThreadLinks(bb, async () => (await settings.get()).gitlabHost.trim().toLowerCase(), fetchDetail);
   const hostClient = bb.hosts.experimental_client({ contract: hostApi });
   const life = new AbortController();
   bb.onDispose(() => life.abort());
@@ -230,7 +232,7 @@ export default function plugin(bb: BbPluginApi) {
   settings.onChange(() => {
     cached = null;
     preview.clear();
-    bb.rpc.experimental_invalidate(["feed"]);
+    bb.rpc.experimental_invalidateAll();
   });
   bb.background.service("gitlab-activity-sync", {
     async start(signal) {
@@ -251,6 +253,9 @@ export default function plugin(bb: BbPluginApi) {
       return { ok: data.state === "ready" };
     },
     detail: fetchDetail,
+    threadLinks: ({ threadId }) => links.threadLinks(threadId),
+    linkedChats: (item, { experimental_signal: signal }) => links.linkedChats(item, signal),
+    setThreadLink: ({ threadId, item, linked }, { experimental_signal: signal }) => links.set(threadId, item, linked, signal),
     comment(input) {
       const key = digest(input);
       const old = pendingNotes.get(key);

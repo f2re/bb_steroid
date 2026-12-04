@@ -4,6 +4,8 @@ import {
   experimental_useRpcMutation as useMutation, experimental_useRpcQuery as useQuery, Markdown, useBbNavigate,
 } from "@get-bb/plugin-sdk/app";
 import { api, target, targetKey, type Analysis, type Checkout, type Entry, type Feed, type Target } from "./contract.ts";
+import { LinkedChats, ThreadWork, WorkStrip, workTab } from "./thread-work.tsx";
+import { refOf, stateLabels, threadStatus } from "./work-items.ts";
 import "./app.css";
 
 type Choice = React.ComponentProps<typeof ModelPicker>["value"];
@@ -11,18 +13,9 @@ type Mode = "attention" | "all" | "local";
 const initialModel: Choice = { providerId: "codex", model: "gpt-6.2-sol", reasoningLevel: "low", serviceTier: "default" };
 const day = new Intl.DateTimeFormat("ru", { day: "numeric", month: "long" });
 const timestamp = new Intl.DateTimeFormat("ru", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const stateLabels: Record<string, string> = {
-  opened: "Открыт", closed: "Закрыт", merged: "Слит", draft: "Черновик", conflict: "Конфликт",
-  discussion: "Есть замечания", locked: "Заблокирован", failed: "Проверки упали", success: "Проверки прошли",
-  running: "Проверки идут", pending: "В очереди", canceled: "Отменён", skipped: "Пропущен",
-};
-const threadStatus: Record<string, string> = {
-  active: "Работает", starting: "Запускается", idle: "Готово", error: "Ошибка", pending: "Ожидает", stopping: "Останавливается",
-};
 const modes = [
   ["attention", "Требует внимания"], ["all", "Вся лента"], ["local", "Ветки и чаты"],
 ] as const;
-const refOf = (item: Target) => (item.kind === "mr" ? "!" : "#") + item.iid;
 const needsAttention = (item: Entry) => item.pending || ["conflict", "discussion"].includes(item.state) ||
   (item.state === "opened" && item.reasons.some((reason) => reason === "Я проверяющий" || reason === "Назначено мне"));
 const tone = (item: Entry) => ["closed", "draft"].includes(item.state) ? "quiet" :
@@ -202,6 +195,7 @@ function Inspector({ item, data, select, close, choice }: {
       {detail.children.map((child) => <EntryRow key={targetKey(child)} item={child} selected={false} select={() => select(child)} />)}
     </section>}
     {byBranch && <button className="ga-link" type="button" onClick={() => openAddress(byBranch.url)}>Ветка {byBranch.name}</button>}
+    <LinkedChats item={item} />
     {linked.length > 0 && <section aria-label="Связанные чаты"><h3>Ветки и чаты BB</h3>
       {linked.map((tree) => <CheckoutLinks key={tree.id} checkout={tree} />)}
     </section>}
@@ -327,4 +321,9 @@ function Panel({ subPath }: { subPath: string }) {
 
 export default definePluginApp((app) => {
   app.slots.navPanel({ id: "activity", title: "Работа в GitLab", icon: "GitMerge", path: "activity", component: Panel });
+  app.slots.experimental_threadHeaderRow({ id: "gitlab-work", component: WorkStrip });
+  app.slots.experimental_tab({
+    ...workTab, title: "GitLab", icon: "GitMerge", layout: "flush",
+    component: ({ threadId }) => <ThreadWork key={threadId} threadId={threadId} />,
+  });
 });

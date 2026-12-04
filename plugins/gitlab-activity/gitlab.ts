@@ -12,6 +12,7 @@ const record = z.object({
   detailed_merge_status: z.string().optional(), description: z.string().nullish(),
   task_completion_status: z.object({ count: z.number().int().nonnegative(), completed_count: z.number().int().nonnegative() }).nullish(),
   head_pipeline: z.object({ status: z.string() }).nullish(), merge_requests_count: z.number().optional(),
+  assignee: person.nullish(), assignees: z.array(person).nullish(),
 });
 const todo = z.object({
   action_name: z.string(), target_type: z.string(), target_url: z.string(), target: z.unknown(),
@@ -156,7 +157,11 @@ export async function sync(host: string, projects: string[], signal: AbortSignal
           const kind = item.target_type === "MergeRequest" ? "mr" : item.target_type === "Issue" ? "issue" : null;
           if (!kind) continue;
           const entry = toEntry(item.target, kind, host, item.target_url);
-          if (entry) add({ ...entry, reasons: [reasonByAction[item.action_name] ?? "Уведомление GitLab"],
+          const snapshot = record.safeParse(item.target);
+          const assignment = snapshot.success && (snapshot.data.assignee?.id === me.id ||
+            snapshot.data.assignees?.some(({ id }) => id === me.id));
+          const reason = item.action_name === "assigned" && !assignment ? "Было назначение" : reasonByAction[item.action_name];
+          if (entry) add({ ...entry, reasons: [reason ?? "Уведомление GitLab"],
             updatedAt: item.updated_at > entry.updatedAt ? item.updated_at : entry.updatedAt,
             pending: state === "pending", note: item.body?.slice(0, 500) || null });
         }
