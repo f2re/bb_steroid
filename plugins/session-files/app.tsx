@@ -5,15 +5,17 @@ import {
   experimental_useRpcQuery as useQuery, Markdown, ThreadChat,
 } from "@get-bb/plugin-sdk/app";
 import { api, type SessionIndex } from "./contract.ts";
-import { quick, type Explanation } from "./quick-contract.ts";
+import { quick, sameSettings, type Explanation, type ReviewSettings } from "./quick-contract.ts";
 import "./app.css";
 
 type Selection = Parameters<NonNullable<React.ComponentProps<typeof ModelPicker>["onChange"]>>[0];
 type File = SessionIndex["files"][number];
+type ReviewPhase = "waiting" | "ready" | "failed" | "stale";
 type Popup = {
   anchor: HTMLButtonElement;
   path: string | null;
   pending: boolean;
+  workerId?: string;
   job?: Explanation;
 };
 const defaultModel: Selection = { providerId: "codex", model: "gpt-6.2-sol", reasoningLevel: "low", serviceTier: "default" };
@@ -42,48 +44,58 @@ function Spinner() {
   return <Icon name="LoaderCircle" className="session-spin" aria-hidden="true" />;
 }
 
-function ExplanationResult({ threadId, path, initial, retry, openChat, onSettled }: {
-  threadId: string; path: string | null; initial: Explanation; retry(): void; openChat(id: string): void; onSettled(result: Explanation): void;
+const labels = {
+  waiting: "Разбор выполняется", ready: "Готовый разбор", failed: "Разбор не удался", stale: "Правки изменились",
+};
+
+function ReviewIndicator({ phase }: { phase?: ReviewPhase }) {
+  if (phase === "waiting") return <Spinner />;
+  if (phase === "ready") return <Icon name="CircleCheck" className="session-review-ready" aria-hidden="true" />;
+  if (phase === "stale") return <Icon name="Clock" aria-hidden="true" />;
+  if (phase === "failed") return <Icon name="CircleAlert" aria-hidden="true" />;
+  return <Icon name="Sparkles" aria-hidden="true" />;
+}
+
+function ExplanationResult({ threadId, path, workerId, initial, retry, openChat, settings, refreshSettings }: {
+  threadId: string; path: string | null; workerId: string; initial?: Explanation; retry(): void; openChat(id: string): void;
+  settings: ReviewSettings; refreshSettings(): void;
 }) {
-  const waiting = initial.phase === "waiting";
   const { data, error, refetch } = useQuery({
-    contract: quick, method: "explanation", input: { threadId, path, workerId: initial.workerId }, enabled: waiting,
+    contract: quick, method: "explanation", input: { threadId, path, workerId }, enabled: !initial || initial.phase === "waiting",
   });
   const result = data ?? initial;
-  useEffect(() => {
-    if (result.phase !== "waiting" || error) return;
-    const timer = window.setInterval(() => { void refetch().catch(() => {}); }, 1700);
-    return () => window.clearInterval(timer);
-  }, [result.phase, error, refetch]);
-  useEffect(() => {
-    if (initial.phase !== "waiting") return;
-    if (error) onSettled({ ...initial, phase: "failed" });
-    else if (data && data.phase !== "waiting") onSettled(data);
-  }, [data, error, initial, onSettled]);
-  if (error || result.phase === "failed") {
+  if (error) {
+    return <p role="alert" className="session-popover-status">Статус недоступен. <button onClick={() => void refetch().catch(() => {})}>Проверить</button></p>;
+  }
+  if (result?.phase === "failed") {
     return <p role="alert" className="session-popover-status">Ответ не получен. <button onClick={retry}>Повторить</button></p>;
   }
-  if (result.phase === "waiting") {
-    return <p role="status" className="session-popover-status"><Spinner /> {result.progress ? `Порции ${result.progress.completed} из ${result.progress.total}…` : "Модель разбирает правки…"}</p>;
+  if (!result || result.phase === "waiting") {
+    return <p role="status" className="session-popover-status"><Spinner /> {result?.progress ? `Порции ${result.progress.completed} из ${result.progress.total}…` : "Загружаем разбор…"}</p>;
   }
   return (
     <>
       <div className="session-explanation-text" aria-live="polite"><Markdown content={result.markdown ?? ""} /></div>
       <footer className="session-popover-footer">
         <span>{result.model}</span>
-        {result.chatId !== null && <button type="button" onClick={() => openChat(result.chatId ?? result.workerId)}>Продолжить в чате</button>}
+        <div>
+          {!sameSettings(result.settings, settings) && settings.model && <button type="button" onClick={refreshSettings}>С новыми настройками</button>}
+          {result.chatId !== null && <button type="button" onClick={() => openChat(result.chatId ?? result.workerId)}>Продолжить в чате</button>}
+        </div>
       </footer>
     </>
   );
 }
 
-function ExplanationPopup({ id, popup, threadId, close, retry, openChat, onSettled }: {
-  id: string; popup: Popup; threadId: string; close(): void; retry(): void; openChat(id: string): void; onSettled(result: Explanation): void;
+function ExplanationPopup({ id, popup, threadId, close, retry, openChat, settings, refreshSettings }: {
+  id: string; popup: Popup; threadId: string; close(): void; retry(): void; openChat(id: string): void;
+  settings: ReviewSettings; refreshSettings(): void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(close);
   closeRef.current = close;
   const anchor = popup.anchor;
+  const workerId = popup.workerId ?? popup.job?.workerId;
 
   useEffect(() => {
     const panel = ref.current;
@@ -129,8 +141,9 @@ function ExplanationPopup({ id, popup, threadId, close, retry, openChat, onSettl
       </header>
       {popup.pending
         ? <p role="status" className="session-popover-status"><Spinner /> Собираем контекст…</p>
-        : popup.job
-          ? <ExplanationResult key={popup.job.workerId} threadId={threadId} path={popup.path} initial={popup.job} retry={retry} openChat={openChat} onSettled={onSettled} />
+        : workerId
+          ? <ExplanationResult key={workerId} threadId={threadId} path={popup.path} workerId={workerId} initial={popup.job} retry={retry} openChat={openChat}
+            settings={settings} refreshSettings={refreshSettings} />
           : <p role="alert" className="session-popover-status">Не удалось запустить модель. <button onClick={retry}>Повторить</button></p>}
     </div>
   );
@@ -147,8 +160,8 @@ function Stats({ file }: { file: File }) {
     );
 }
 
-function FileRow({ threadId, file, selected, explaining, pending, popupId, canExplain, onSelect, explain }: {
-  threadId: string; file: File; selected: boolean; explaining: boolean; pending: boolean; popupId: string;
+function FileRow({ threadId, file, selected, explaining, phase, popupId, canExplain, onSelect, explain }: {
+  threadId: string; file: File; selected: boolean; explaining: boolean; phase?: ReviewPhase; popupId: string;
   canExplain: boolean; onSelect(): void; explain(anchor: HTMLButtonElement): void;
 }) {
   const cut = file.path.lastIndexOf("/");
@@ -160,15 +173,16 @@ function FileRow({ threadId, file, selected, explaining, pending, popupId, canEx
           <Icon name={selected ? "ChevronDown" : "ChevronRight"} className="session-chevron" aria-hidden="true" />
           <span className="session-file-path">
             <strong>{nameOf(file.path)}</strong>
-            {directory && <small dir="ltr">{directory}</small>}
+            {directory && <small dir="ltr" aria-hidden="true">{directory}</small>}
           </span>
         </button>
         <Stats file={file} />
         <button type="button" className="session-icon-button session-explain-button" aria-expanded={explaining}
           aria-controls={explaining ? popupId : undefined} disabled={!canExplain}
-          aria-label={`Объяснить ${nameOf(file.path)}`} title="Объяснить изменения"
+          aria-label={`${nameOf(file.path)} · ${phase ? labels[phase] : "Объяснить изменения"}`}
+          title={phase ? labels[phase] : "Объяснить изменения"}
           onClick={(event) => explain(event.currentTarget)}>
-          {pending ? <Spinner /> : <Icon name="Sparkles" aria-hidden="true" />}
+          <ReviewIndicator phase={phase} />
         </button>
       </div>
       {selected && <FileDiff threadId={threadId} path={file.path} />}
@@ -187,27 +201,37 @@ function SessionPanel({ threadId, environmentId }: { threadId: string; environme
   const requestNumber = useRef(0);
   const { data, isLoading, error, refetch } = useQuery({ contract: api, method: "session", input: { threadId } });
   const { mutate: request } = useMutation({ contract: quick, method: "requestExplanation" });
+  const starting = useRef(new Map<string | null, Promise<Explanation>>());
+  const results = new Map(data?.explanations.map((result) => [result.path, result]));
+  const { providerId, model, reasoningLevel, serviceTier } = selection;
+  const settings = { providerId, model, reasoningLevel: reasoningLevel ?? null, serviceTier: serviceTier ?? null, context: context.trim() };
 
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible" && !chatId) void refetch().catch(() => {});
-    }, 8_000);
-    return () => window.clearInterval(timer);
-  }, [refetch, chatId]);
+  function phaseFor(filePath: string | null) {
+    return popup?.path === filePath && popup.pending ? "waiting" : results.get(filePath)?.phase;
+  }
+  const sessionPhase = phaseFor(null);
+  const canAsk = (phase?: ReviewPhase) => Boolean(selection.model && environmentId) || phase === "ready" || phase === "waiting";
 
   function close() {
     requestNumber.current++;
     setPopup(null);
   }
 
-  function ask(filePath: string | null, anchor: HTMLButtonElement) {
+  function ask(filePath: string | null, anchor: HTMLButtonElement, action: "open" | "retry" | "settings" = "open") {
     const id = ++requestNumber.current;
+    const result = results.get(filePath);
+    if (action === "open" && (result?.phase === "ready" || result?.phase === "waiting") && !starting.current.has(filePath)) {
+      setPopup({ path: filePath, anchor, pending: false, workerId: result.workerId });
+      return;
+    }
     setPopup({ path: filePath, anchor, pending: true });
-    const { providerId, model, reasoningLevel, serviceTier } = selection;
-    void request({
-      threadId, path: filePath, providerId, model, reasoningLevel: reasoningLevel ?? null,
-      serviceTier: serviceTier ?? null, context,
-    }).then((job) => {
+    let work = starting.current.get(filePath);
+    if (!work) {
+      work = request({ threadId, path: filePath, ...settings, useNewSettings: action === "settings" })
+        .finally(() => starting.current.delete(filePath));
+      starting.current.set(filePath, work);
+    }
+    void work.then((job) => {
       if (requestNumber.current === id) setPopup({ path: filePath, anchor, pending: false, job });
     }).catch(() => {
       if (requestNumber.current === id) setPopup({ path: filePath, anchor, pending: false });
@@ -227,11 +251,12 @@ function SessionPanel({ threadId, environmentId }: { threadId: string; environme
         <div className="session-toolbar-review">
           <span className="session-title">Правки {data?.files.length ? <span>{data.files.length}</span> : null}</span>
           <button type="button" className="session-review-all"
-            disabled={!data?.files.length || !selection.model || !environmentId}
+            disabled={!data?.files.length || !canAsk(sessionPhase)}
+            title={sessionPhase ? labels[sessionPhase] : undefined}
+            aria-label={sessionPhase ? `Разобрать все · ${labels[sessionPhase]}` : undefined}
             aria-expanded={popup?.path === null} aria-controls={popup?.path === null ? popupId : undefined}
             onClick={({ currentTarget }) => popup?.path === null ? close() : ask(null, currentTarget)}>
-            {popup?.path === null && (popup.pending || popup.job?.phase === "waiting")
-              ? <Spinner /> : <Icon name="Sparkles" aria-hidden="true" />}
+            <ReviewIndicator phase={sessionPhase} />
             Разобрать все
           </button>
         </div>
@@ -243,7 +268,7 @@ function SessionPanel({ threadId, environmentId }: { threadId: string; environme
             <Icon name="SlidersHorizontal" aria-hidden="true" />
           </button>
           <button type="button" title="Обновить список" aria-label="Обновить список" className="session-icon-button"
-            onClick={() => void refetch()}>
+            onClick={() => void refetch().catch(() => {})}>
             <Icon name="RefreshCw" aria-hidden="true" />
           </button>
         </div>
@@ -271,18 +296,17 @@ function SessionPanel({ threadId, environmentId }: { threadId: string; environme
         <ul className="session-files">
           {data?.files.map((file) => (
             <FileRow key={file.path} threadId={threadId} file={file} selected={path === file.path}
-              explaining={popup?.path === file.path} pending={popup?.path === file.path && (popup.pending || popup.job?.phase === "waiting")}
-              canExplain={Boolean(selection.model && environmentId)} popupId={popupId}
+              explaining={popup?.path === file.path} phase={phaseFor(file.path)}
+              canExplain={canAsk(phaseFor(file.path))} popupId={popupId}
               onSelect={() => setPath(path === file.path ? null : file.path)}
               explain={(anchor) => popup?.path === file.path ? close() : ask(file.path, anchor)} />
           ))}
         </ul>
       </div>
       {popup && <ExplanationPopup key={popup.path} id={popupId} popup={popup} close={close} threadId={threadId}
-        retry={() => ask(popup.path, popup.anchor)}
+        retry={() => ask(popup.path, popup.anchor, "retry")}
         openChat={(id) => { close(); setChatId(id); }}
-        onSettled={(job) => setPopup((current) => current?.job?.workerId === job.workerId && current.job.phase === "waiting"
-          ? { ...current, job } : current)} />}
+        settings={settings} refreshSettings={() => ask(popup.path, popup.anchor, "settings")} />}
     </div>
   );
 }

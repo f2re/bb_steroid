@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createBatchReview, parseBatchResult, partitionFiles } from "./batch-review.ts";
+import { createReviewStore } from "./review-store.ts";
 
 test("splits all 65 files while rejecting batch answers that silently omit files", () => {
   const paths = Array.from({ length: 65 }, (_, index) => `section/file-${index}.ts`);
@@ -43,20 +44,22 @@ test("summarizes all batches and preserves findings omitted by the synthesis mod
       output: async ({ threadId }: { threadId: string }) => ({ output: replies.get(threadId) }),
       stop: async () => {}, archive: async () => {},
     } },
-    events: { on() {} }, onDispose() {}, log: { warn() {} },
+    events: { on() {} }, rpc: { experimental_invalidate() {} }, log: { warn() {} },
   } as unknown as BbPluginApi;
-  const batch = createBatchReview(bb);
+  const reviews = createReviewStore(bb);
+  const batch = createBatchReview(bb, reviews, new AbortController().signal);
   const files = Array.from({ length: 41 }, (_, index) => ({
     path: `zone/${index}.ts`, added: 1, deleted: 0, count: 1, status: "modified" as const,
   }));
   const result = batch.start({
-    key: "session", signature: "v1", threadId: "owner", model: "example", files,
+    key: "session", signature: "v1", threadId: "owner", files,
+    settings: { model: "example", providerId: "codex", reasoningLevel: null, serviceTier: null, context: "" },
     base: { projectId: "project", environment: { type: "project-default" } },
     async prompt() { return "Test batch"; },
   });
   assert.equal(result.phase, "waiting");
-  for (let i = 0; i < 100 && batch.status("session")?.result.phase === "waiting"; i++) await delay(5);
-  const final = batch.status("session")?.result;
+  for (let i = 0; i < 100 && reviews.get("session")?.result.phase === "waiting"; i++) await delay(5);
+  const final = reviews.get("session")?.result;
   assert.equal(final?.phase, "ready");
   assert.match(final!.markdown!, /Сводка без списка выходов/);
   assert.match(final!.markdown!, /zone\/0.ts/);

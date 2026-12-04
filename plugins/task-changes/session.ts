@@ -9,6 +9,7 @@ const indexOutput = z.object({
     count: z.number().int().positive(),
     added: z.number().int().nonnegative().nullable(),
     deleted: z.number().int().nonnegative().nullable(),
+    revision: z.string(),
   })),
 });
 export type SessionIndex = z.infer<typeof indexOutput>;
@@ -31,7 +32,7 @@ export const MAX_SESSION_FILES = 2000;
 const MAX_PATCH_CHARS = 340_000;
 
 export const sessionParts = `
-  SELECT rowid, data FROM reports WHERE thread_id = ? ORDER BY rowid DESC
+  SELECT rowid, message_id, data FROM reports WHERE thread_id = ? ORDER BY rowid DESC
 `;
 export const sessionStats = `
   SELECT count(*) AS count, max(json_extract(data, '$.partial')) AS hasPartial, max(rowid) AS revision
@@ -39,7 +40,7 @@ export const sessionStats = `
 `;
 export const indexQuery = `
   WITH changes AS MATERIALIZED (
-    SELECT report.rowid AS turn, json_extract(edit.value, '$.path') AS path,
+    SELECT report.rowid AS turn, report.message_id, json_extract(edit.value, '$.path') AS path,
            json_extract(edit.value, '$.status') AS status,
            session_patch_stats(json_extract(edit.value, '$.patch')) AS stats
     FROM (${sessionParts}) AS report, json_each(report.data, '$.files') AS edit
@@ -49,11 +50,12 @@ export const indexQuery = `
            CASE WHEN count(stats) = count(*) THEN sum(json_extract(stats, '$.deleted')) END AS deleted
     FROM changes GROUP BY path
   ), ranked AS (
-    SELECT path, status,
+    SELECT path, status, message_id, turn,
            row_number() OVER (PARTITION BY path ORDER BY turn DESC) AS position
     FROM changes
   )
-  SELECT ranked.path, ranked.status, totals.count, totals.added, totals.deleted
+  SELECT ranked.path, ranked.status, totals.count, totals.added, totals.deleted,
+         'report:' || ranked.message_id || ':' || CAST(ranked.turn AS TEXT) AS revision
   FROM ranked JOIN totals USING (path) WHERE position = 1
   ORDER BY ranked.path LIMIT ${MAX_SESSION_FILES}
 `;

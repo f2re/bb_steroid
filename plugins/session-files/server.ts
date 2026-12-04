@@ -5,7 +5,7 @@ import { registerQuickExplanations } from "./quick.ts";
 import { countPatchLines, sumLineCounts, type LineCounts } from "./line-counts.ts";
 
 const STORAGE_PREFIX = "chat:";
-type HistoricalFile = { changes: Change[]; total: number; counts: LineCounts | null };
+type HistoricalFile = { changes: Change[]; total: number; counts: LineCounts | null; latestSeq: string };
 const outsideWorkspace = (path: string) => /^(?:\/|[a-z]:\/)/i.test(path);
 
 export default function plugin(bb: BbPluginApi) {
@@ -38,7 +38,7 @@ export default function plugin(bb: BbPluginApi) {
           // No file is opened by this fallback.
           const path = recordedFilePath(edit.movePath ?? edit.path, root);
           if (!path) continue;
-          const record = files.get(path) ?? { changes: [], total: 0, counts: { added: 0, deleted: 0 } };
+          const record = files.get(path) ?? { changes: [], total: 0, counts: { added: 0, deleted: 0 }, latestSeq: String(row.seq) };
           if (!files.has(path) && files.size >= 2000) continue;
           record.total++;
           const change: Change = {
@@ -69,11 +69,12 @@ export default function plugin(bb: BbPluginApi) {
     });
     const files = new Map(captured?.files.map((entry) => [entry.path, entry]));
     let partial = !captured || captured.partial;
-    for (const [path, { changes, total, counts }] of history) {
+    for (const [path, { changes, total, counts, latestSeq }] of history) {
       if (files.has(path) && !outsideWorkspace(path)) continue;
       files.set(path, {
         path, status: changes.at(-1)!.status, count: total,
         added: counts?.added ?? null, deleted: counts?.deleted ?? null,
+        revision: "history:" + latestSeq,
       });
       partial = true;
     }
@@ -89,15 +90,21 @@ export default function plugin(bb: BbPluginApi) {
     return changes.length ? { changes, partial: true } : captured ?? { changes: [], partial: true };
   }
 
-  registerQuickExplanations(bb, { getFile, getIndex });
+  const explanations = registerQuickExplanations(bb, { getFile, getIndex });
 
   bb.rpc.register(api, {
+    indexChanged({ threadId }, { experimental_caller }) {
+      const ok = experimental_caller.kind === "plugin" && experimental_caller.pluginId === "task-changes";
+      if (ok) bb.rpc.experimental_invalidate([threadId]);
+      return { ok };
+    },
     async session({ threadId }, { experimental_signal: signal }) {
       const [data, review, thread] = await Promise.all([
         getIndex(threadId, signal), bb.storage.kv.get<Review>(STORAGE_PREFIX + threadId),
         bb.sdk.threads.get({ threadId, signal }),
       ]);
-      return { ...data, review: review ?? null, active: ["active", "starting"].includes(thread.status) };
+      return { ...data, review: review ?? null, active: ["active", "starting"].includes(thread.status),
+        explanations: explanations.statuses(threadId, data) };
     },
     file: ({ threadId, path }, { experimental_signal: signal }) => getFile(threadId, path, signal),
   });

@@ -291,6 +291,10 @@ export default function plugin(bb: BbPluginApi) {
       };
       if (!insert.run(thread.id, assistant.id, JSON.stringify(report)).changes) return;
       bb.rpc.experimental_invalidate([reportTag(thread.id, assistant.id)]);
+      void bb.sdk.plugins.callRpc({
+        pluginId: "session-files", method: "indexChanged", input: { threadId: thread.id },
+        outputSchema: z.object({ ok: z.boolean() }), signal: life.signal,
+      }).catch(() => {});
       const taskText = task?.kind === "conversation" ? task.text : "";
       const audit = bb.sdk.plugins.callRpc({
         pluginId: "zones-review", method: "enqueue",
