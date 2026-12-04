@@ -7,6 +7,7 @@
     {"name": "chat-comments", "source": "./plugins/chat-comments"},
     {"name": "provider-rings", "source": "./plugins/provider-rings"},
     {"name": "session-files", "source": "./plugins/session-files"},
-    {"name": "zones-review", "source": "./plugins/zones-review"}
+    {"name": "zones-review", "source": "./plugins/zones-review"},
+    {"name": "gitlab-activity", "source": "./plugins/gitlab-activity"}
   ]
 }
