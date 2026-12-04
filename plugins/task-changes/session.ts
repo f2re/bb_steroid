@@ -72,7 +72,7 @@ export function hasPartial(stats: SessionStats) {
   return stats.hasPartial === 1;
 }
 
-export function patchStats(patch: unknown): string | null {
+export function countPatchLines(patch: unknown) {
   if (typeof patch !== "string" || !patch) return null;
   try {
     const parts = parsePatch(patch);
@@ -89,10 +89,15 @@ export function patchStats(patch: unknown): string | null {
         if (line.startsWith("-")) deleted++;
       }
     }
-    return JSON.stringify({ added, deleted });
+    return { added, deleted };
   } catch {
     return null;
   }
+}
+
+export function patchStats(patch: unknown): string | null {
+  const counts = countPatchLines(patch);
+  return counts ? JSON.stringify(counts) : null;
 }
 
 export function boundPatches(changes: z.infer<typeof fileOutput>["changes"], incomplete: boolean) {

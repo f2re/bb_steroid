@@ -1,0 +1,71 @@
+.task-changes-report { container: task-changes / inline-size; }
+
+.task-changes-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.task-changes-heading > :first-child { flex: none; }
+.task-changes-project { min-width: 0; }
+.task-changes-project,
+.task-changes-total {
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+}
+.task-changes-total { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.task-changes-file { border-top: 1px solid var(--color-border); }
+
+.task-changes-file-row {
+  display: grid;
+  grid-template-columns: 13px minmax(0, 1fr) max-content minmax(9ch, max-content);
+  align-items: center;
+  gap: 6px;
+  min-height: 29px;
+  padding: 3px 3px 3px 0;
+  border-radius: 4px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.task-changes-file-row::-webkit-details-marker { display: none; }
+.task-changes-file-row:hover,
+.task-changes-file[open] > .task-changes-file-row { background: var(--color-muted); }
+.task-changes-file-row:focus-visible { outline: 2px solid var(--color-ring); outline-offset: -2px; }
+.task-changes-chevron { width: 13px; height: 13px; color: var(--color-muted-foreground); }
+.task-changes-file[open] .task-changes-chevron { transform: rotate(90deg); }
+
+.task-changes-location { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.task-changes-name,
+.task-changes-folder,
+.task-changes-project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-changes-name { flex: 0 1 auto; min-width: 0; font-weight: 550; }
+.task-changes-folder {
+  flex: 1 4 8rem;
+  min-width: 0;
+  color: var(--color-muted-foreground);
+  font-size: 11px;
+}
+.task-changes-status { font-size: 11px; }
+.task-changes-modified { color: light-dark(#315d97, #a4c7f5); }
+.task-changes-added,
+.task-changes-positive { color: light-dark(#176243, #92d7af); }
+.task-changes-deleted,
+.task-changes-negative { color: light-dark(#a12d4b, #f3a1b2); }
+.task-changes-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(3.6ch, auto));
+  gap: 4px;
+  justify-content: end;
+  text-align: end;
+  white-space: nowrap;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.task-changes-unknown { display: block; color: var(--color-muted-foreground); }
+
+@container task-changes (max-width: 380px) {
+  .task-changes-location { display: grid; align-items: start; gap: 0; }
+}

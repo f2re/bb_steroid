@@ -2,7 +2,7 @@ import { z } from "zod";
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { hostContract, reportContract, reportTag, reviewSchema, type FileChange, type Report, type Snapshot } from "./contract.ts";
 import { recordedEditPath } from "./snapshot.ts";
-import { boundPatches, fileQuery, hasPartial, indexQuery, MAX_SESSION_FILES, patchStats, sessionFile, sessionIndex, sessionStats, type SessionIndex, type SessionStats } from "./session.ts";
+import { boundPatches, countPatchLines, fileQuery, hasPartial, indexQuery, MAX_SESSION_FILES, patchStats, sessionFile, sessionIndex, sessionStats, type SessionIndex, type SessionStats } from "./session.ts";
 
 type ThreadResponse = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["spawn"]>>;
 
@@ -47,11 +47,30 @@ export default function plugin(bb: BbPluginApi) {
   const update = db.prepare("UPDATE reports SET data = ?, worker_id = ? WHERE thread_id = ? AND message_id = ?");
   const remove = db.prepare("DELETE FROM reports WHERE thread_id = ?");
   const unfinished = db.prepare("SELECT thread_id, message_id, worker_id, data FROM reports WHERE json_extract(data, '$.phase') = 'working'");
+  const projectNames = new Map<string, { expires: number; value: Promise<string | null> }>();
+
+  function projectName(threadId: string) {
+    const cached = projectNames.get(threadId);
+    if (cached && cached.expires > Date.now()) return cached.value;
+    const signal = AbortSignal.any([life.signal, AbortSignal.timeout(2000)]);
+    const value = bb.sdk.threads.get({ threadId, signal })
+      .then(({ projectId }) => bb.sdk.projects.get({ projectId, signal }))
+      .then((project) => project.kind === "personal" ? "Личный проект" : project.name)
+      .catch(() => null);
+    if (projectNames.size >= 64 && !projectNames.has(threadId)) projectNames.delete(projectNames.keys().next().value!);
+    projectNames.set(threadId, { value, expires: Date.now() + 60_000 });
+    return value;
+  }
 
   bb.rpc.register(reportContract, {
-    report: ({ threadId, messageId }) => {
+    async report({ threadId, messageId }) {
       const row = read.get(threadId, messageId) as { data: string } | undefined;
-      return row ? JSON.parse(row.data) as Report : null;
+      if (!row) return null;
+      const report = JSON.parse(row.data) as Report;
+      return {
+        ...report, projectName: await projectName(threadId),
+        files: report.files.map((file) => ({ ...file, lines: countPatchLines(file.patch) })),
+      };
     },
   });
   db.function("session_patch_stats", { deterministic: true }, patchStats);

@@ -25,12 +25,21 @@ export const reportSchema = z.object({
 });
 export type Report = z.infer<typeof reportSchema>;
 
+const reportFile = fileChange.extend({
+  lines: z.object({ added: z.number().int().nonnegative(), deleted: z.number().int().nonnegative() }).nullable(),
+});
+const displayedReport = reportSchema.extend({
+  projectName: z.string().nullable(),
+  files: z.array(reportFile),
+});
+export type ReportFile = z.infer<typeof reportFile>;
+
 export const reportTag = (threadId: string, messageId: string) => "report:" + threadId + ":" + messageId;
 
 export const reportContract = defineRpcContract({
   report: {
     input: z.object({ threadId: z.string().min(1).max(180), messageId: z.string().min(1).max(360) }),
-    output: reportSchema.nullable(),
+    output: displayedReport.nullable(),
     tags: ({ threadId, messageId }) => [reportTag(threadId, messageId)],
   },
 });
