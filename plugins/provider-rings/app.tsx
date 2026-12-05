@@ -15,6 +15,10 @@ const statuses = {
   expired: "Срок входа истёк. Войдите снова.",
   no_limits: "Провайдер не сообщил лимиты.",
   error: "Не удалось получить лимиты.",
+  api_ready: "Подключено через API. Лимиты подписки не применяются.",
+  api_unverified: "API настроен. Шлюз не подтвердил доступ через список моделей.",
+  api_rejected: "Шлюз API отклонил учётные данные Claude.",
+  api_unreachable: "Не удалось связаться со шлюзом API Claude.",
 };
 const periods = { "five-hour": "5 часов", daily: "День", weekly: "Неделя" };
 const dateTime = new Intl.DateTimeFormat("ru", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -56,7 +60,8 @@ function Ring({ provider, quota, hostName, loading }: {
   const description = remaining !== null
     ? `Осталось ${formatPercent(remaining)}${stale ? ", данные устарели" : ""}`
     : status && status !== "ready" ? statuses[status] : "Получаем лимиты…";
-  const tone = remaining === null || stale ? "unknown" : remaining <= 15 ? "low" : remaining <= 40 ? "medium" : "high";
+  const tone = status === "api_ready" ? "high" : status === "api_rejected" ? "low"
+    : remaining === null || stale ? "unknown" : remaining <= 15 ? "low" : remaining <= 40 ? "medium" : "high";
 
   useEffect(() => {
     function position() {

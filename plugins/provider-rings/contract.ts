@@ -48,9 +48,15 @@ export type QuotaWindow = z.infer<typeof quotaWindow>;
 const providerQuota = z.object({
   id: z.enum(["codex", "antigravity", "claude"]),
   agentId: z.string(),
-  status: z.enum(["ready", "unavailable", "unauthenticated", "expired", "no_limits", "error"]),
+  status: z.enum(["ready", "unavailable", "unauthenticated", "expired", "no_limits", "error",
+    "api_ready", "api_unverified", "api_rejected", "api_unreachable"]),
   observedAt: z.number().nullable(),
   windows: z.array(quotaWindow),
+});
+
+export const claudeApiStatus = z.enum(["none", "ready", "unverified", "rejected", "unreachable"]);
+export const claudeHost = defineRpcContract({
+  apiStatus: { input: z.object({}), output: claudeApiStatus },
 });
 export type ProviderQuota = z.infer<typeof providerQuota>;
 
