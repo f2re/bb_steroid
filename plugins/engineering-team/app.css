@@ -17,7 +17,7 @@
 .et-note { margin: 6px 0; }
 .et-task { margin: 5px 0 8px; color: var(--color-muted-foreground); }
 .et-task p, .et-step p { margin: 2px 0; overflow-wrap: anywhere; }
-.et-steps, .et-report ul { padding: 0; margin: 0; }
+.et-steps, .et-report :is(ul, ol) { padding: 0; margin: 0; }
 .et-steps { display: grid; gap: 4px; list-style: none; }
 .et-step { display: grid; grid-template-columns: 11px minmax(0, 1fr); align-items: start; gap: 7px; padding: 5px 0; border-top: 1px solid var(--color-border); }
 .et-marker { width: 9px; height: 9px; margin-top: 4px; border-radius: 50%; background: var(--color-muted-foreground); }
@@ -31,5 +31,6 @@
 .et-report div { margin: 4px 0; }
 .et-report dt { font-weight: 600; }
 .et-report dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.et-report ul { padding-inline-start: 14px; }
+.et-report :is(ul, ol) { padding-inline-start: 16px; }
+.et-report ol { list-style: decimal; }
 .et-verdict { margin-top: 7px; border-top: 1px solid var(--color-border); padding-top: 6px; }

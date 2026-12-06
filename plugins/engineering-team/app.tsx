@@ -26,11 +26,13 @@ function Evidence({ record }: { record: Result }) {
     {Object.entries(labels).flatMap(([key, label]) => {
       const value = record[key as keyof Result];
       if (!value?.length) return [];
+      const List = key === "criteria" ? "ol" : "ul";
       return [<div key={key}>
         <dt>{label}</dt>
-        <dd>{typeof value === "string" ? value : <ul>{value.map((line, i) => <li key={i}>{typeof line === "string"
+        <dd>{typeof value === "string" ? value : <List>{value.map((line, i) => <li key={i}>{typeof line === "string"
           ? line : <><strong>{line.status === "failed" ? "Не пройдена" : statusOf(line.status)}</strong>
-            {" · "}{line.check}{line.evidence && " · " + line.evidence}</>}</li>)}</ul>}</dd>
+            {line.criterion ? ` · Критерий ${line.criterion}` : ""}
+            {" · "}{line.check}{line.evidence && " · " + line.evidence}</>}</li>)}</List>}</dd>
       </div>];
     })}
   </dl>;

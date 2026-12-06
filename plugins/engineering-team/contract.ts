@@ -13,6 +13,7 @@ const result = z.object({
   decision: text.optional(), rationale: text.optional(), criteria: evidence.optional(), scope: evidence.optional(),
   assignment: text.optional(), baseline: evidence.optional(), result: text.optional(), files: evidence.optional(),
   checks: z.array(z.union([text, z.object({
+    criterion: z.number().int().min(0).max(12).optional(),
     check: z.string().max(320), status: z.enum(["passed", "failed", "not_run"]), evidence: text,
   })])).max(12).optional(),
   findings: evidence.optional(), blocker: text.optional(), verdict: z.string().optional(),
