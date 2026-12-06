@@ -3,6 +3,9 @@ import {
   definePluginApp, experimental_useRpcQuery as useQuery, experimental_useRpcMutation as useMutation, useBbNavigate,
 } from "@get-bb/plugin-sdk/app";
 import { api, type Result } from "./contract.ts";
+import { ComposerTeam, reviewTab } from "./composer-team.tsx";
+import { isRunning } from "./progress.ts";
+import { useWatchRun } from "./watch-run.ts";
 import "./app.css";
 
 const statuses: Record<string, string> = {
@@ -12,7 +15,6 @@ const statuses: Record<string, string> = {
   passed: "Пройдена", not_run: "Не выполнена",
 };
 const statusOf = (value: string) => statuses[value] ?? value;
-const isRunning = (value: string | undefined) => value === "running" || value === "queued";
 const labels: Record<string, string> = {
   decision: "Решение", assignment: "Поручение программисту", rationale: "Основание", result: "Что сделано",
   criteria: "Критерии приёмки", scope: "Границы", baseline: "Исходное состояние", files: "Файлы",
@@ -40,13 +42,7 @@ function RunDetail({ threadId, runId, onFinished }: { threadId: string; runId: s
   const { mutate: stop, isPending } = useMutation({ contract: api, method: "stop" });
   const [feedback, notify] = useState("");
   const active = !!data && isRunning(data.run.status);
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void refetch().catch(() => {});
-    }, 4500);
-    return () => clearInterval(timer);
-  }, [active, refetch]);
+  useWatchRun(runId, active, refetch);
   const finished = useRef(false);
   useEffect(() => {
     if (data && !active && !finished.current) {
@@ -144,8 +140,9 @@ function Team({ threadId, environment }: { threadId: string; environment: { id: 
 }
 
 export default definePluginApp((app) => {
-  app.slots.experimental_tab({ id: "review", title: "Инженерная команда", icon: "Workflow",
-    context: { kind: "thread" }, availability: "fixed", layout: "flush",
+  app.composer.customize({ id: "team-progress", scopes: ["thread"],
+    banners: [{ id: "engineering-team", chrome: "bare", component: ComposerTeam }] });
+  app.slots.experimental_tab({ ...reviewTab, title: "Инженерная команда", icon: "Workflow", layout: "flush",
     component: (props) => <Team key={props.threadId} {...props} />,
   });
 });
