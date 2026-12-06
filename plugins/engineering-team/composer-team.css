@@ -77,6 +77,19 @@
 }
 .et-caption-full, .et-caption-brief { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .et-caption-brief, .et-launch-brief { display: none; }
+.et-permission-notice {
+  display: grid;
+  gap: 6px;
+  margin-block: 4px;
+  padding: 7px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+.et-permission-notice p { display: grid; gap: 2px; margin: 0; }
+.et-permission-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
+.et-permission-actions > span { color: var(--color-muted-foreground); }
 .et-team-controls { gap: 3px; }
 .et-team-controls svg, .et-speech svg, .et-team-retry svg { flex: none; width: 12px; height: 12px; }
 .et-speech svg { color: var(--et-role); }

@@ -3,10 +3,10 @@ import {
   experimental_Icon as Icon, experimental_useAppPanel as usePanel, experimental_useRpcQuery as useQuery,
   experimental_useRpcMutation as useMutation, useBbNavigate, useComposer,
 } from "@get-bb/plugin-sdk/app";
-import { api } from "./contract.ts";
+import { api, type PermissionConflict } from "./contract.ts";
 import { isRunning, roleStateText, teamProgress, type Role } from "./progress.ts";
 import { useWatchRun } from "./watch-run.ts";
-import { roleLabels } from "./models.ts";
+import { PermissionNotice } from "./permission-notice.tsx";
 import "./composer-team.css";
 
 export const reviewTab = { id: "review", context: { kind: "thread" }, availability: "fixed" } as const;
@@ -22,7 +22,7 @@ function TeamAtComposer({ threadId }: { threadId: string }) {
   const [started, setStarted] = useState<{ id: string; status: string } | null>(null);
   const [feedback, notify] = useState("");
   const [fault, setFault] = useState(false);
-  const [fallback, setFallback] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<PermissionConflict | null>(null);
   const sending = useRef(false);
   const disclosure = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -44,14 +44,13 @@ function TeamAtComposer({ threadId }: { threadId: string }) {
   const disabled = isPending || active || awaiting || composer.isSubmitting || !!disabledReason;
   const role = progress.roleSteps.find(({ id }) => id === selected);
   const caption = feedback || (run.error || history.error ? "Не удалось обновить состояние команды."
-    : isPending ? "Готовлю запуск команды…" : awaiting ? "Загружаю состояние команды…"
+    : isPending ? "Готовлю запуск команды…" : conflict ? "Нужен выбор модели" : awaiting ? "Загружаю состояние команды…"
       : !detail && disabledReason ? disabledReason : progress.caption);
   const speaker = !feedback && !awaiting && !isPending && !run.error && !history.error ? progress.speaker : "orchestrator";
-  const compactCaption = fallback && !isPending ? "Модели не поддерживают режим чата" :
-    active && !awaiting && !run.error && !feedback ? progress.compactCaption
+  const compactCaption = active && !awaiting && !run.error && !feedback ? progress.compactCaption
     : !detail && !isPending && !awaiting && !run.error && !history.error && !feedback && disabledReason
       ? (task ? "Запуск недоступен" : "Введите задачу") : caption;
-  const verdict = active || isPending || awaiting || feedback || run.error || history.error ? undefined : detail?.result?.verdict;
+  const verdict = active || isPending || awaiting || conflict || feedback || run.error || history.error ? undefined : detail?.result?.verdict;
   useEffect(() => {
     const popup = disclosure.current;
     const button = anchor.current;
@@ -80,21 +79,19 @@ function TeamAtComposer({ threadId }: { threadId: string }) {
       window.removeEventListener("scroll", position, true);
     };
   }, [selected]);
-  const attempt = async () => {
+  const attempt = async (useChatModel = false) => {
     if (disabled || sending.current) return;
     sending.current = true;
     notify("");
     setFault(false);
     const draft = composer.draft;
     try {
-      const result = await mutate({ threadId, task, mode: "implement", useChatModel: !!fallback });
+      const result = await mutate({ threadId, task, mode: "implement", useChatModel });
       if ("conflict" in result) {
-        setFallback(result.chatModel);
-        setFault(true);
-        notify(`Режим «${result.permissionMode}» не поддерживают роли: ${result.roles.map(role => roleLabels[role]).join(", ")}. Можно запустить эти роли на ${result.chatModel}.`);
+        setConflict(result);
         return;
       }
-      setFallback(null);
+      setConflict(null);
       setStarted({ id: result.runId, status: result.status });
       select(null);
       if (!result.reused) {
@@ -103,7 +100,7 @@ function TeamAtComposer({ threadId }: { threadId: string }) {
         catch { /* The workflow was started; the editor can have been unmounted. */ }
       }
     } catch {
-      setFallback(null);
+      setConflict(null);
       setFault(true);
       notify("Не удалось запустить команду. Проверьте модели в её вкладке. Текст сохранён.");
     } finally { sending.current = false; }
@@ -154,17 +151,18 @@ function TeamAtComposer({ threadId }: { threadId: string }) {
     </div>
     <div className="et-team-controls">
       {!active && <button type="button" className="et-team-launch" disabled={disabled} aria-describedby={noteId}
-        aria-label={fallback ? "Запустить на модели чата" : "Разработка и приёмка"}
-        title={disabledReason || (fallback ? `Запустить несовместимые роли на ${fallback}` : "Разработка и приёмка")}
+        aria-label="Разработка и приёмка"
+        title={disabledReason || "Запустить с выбранными моделями"}
         onClick={() => void attempt()}>
         <Icon name="Play" aria-hidden="true" />
-        <span className="et-launch-full">{isPending ? "Передаём…" : fallback ? "На модели чата" : "Разработка и приёмка"}</span>
-        <span className="et-launch-brief">{isPending ? "Запуск…" : fallback ? "Модель чата" : "Команда"}</span>
+        <span className="et-launch-full">{isPending ? "Передаём…" : "Разработка и приёмка"}</span>
+        <span className="et-launch-brief">{isPending ? "Запуск…" : "Команда"}</span>
       </button>}
       <button type="button" className="et-team-inspect" title="Открыть детали команды" aria-label="Открыть детали команды"
         onClick={() => panel.openTab({ tab: reviewTab })}><Icon name="PanelRight" aria-hidden="true" /></button>
     </div>
     </div>
+    {conflict && !active && <PermissionNotice conflict={conflict} disabled={disabled} onFallback={() => void attempt(true)} />}
     <div id={disclosureId} ref={disclosure} tabIndex={-1} popover="auto" className="et-role-disclosure"
       aria-label={role?.label} onToggle={(event) => {
         if (!event.currentTarget.matches(":popover-open")) select(null);

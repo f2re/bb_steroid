@@ -43,6 +43,7 @@ export const hostApi = defineRpcContract({
   stop: { input: context.extend({ runId: id }), output: z.object({ stopped: z.boolean() }) },
 });
 export type Run = z.infer<typeof run>;
+export type PermissionConflict = z.infer<typeof permissionConflict>;
 export type Detail = z.infer<typeof detail>;
 export type Result = z.infer<typeof result>;
 export const records = { run, detail, result, started };

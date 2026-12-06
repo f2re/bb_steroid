@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import {
   definePluginApp, experimental_useRpcQuery as useQuery, experimental_useRpcMutation as useMutation, useBbNavigate,
 } from "@get-bb/plugin-sdk/app";
-import { api, type Result } from "./contract.ts";
+import { api, type PermissionConflict, type Result } from "./contract.ts";
 import { ComposerTeam, reviewTab } from "./composer-team.tsx";
 import { isRunning } from "./progress.ts";
 import { useWatchRun } from "./watch-run.ts";
 import { newModelsTab, NewThreadModelsButton, RoleModelsEditor } from "./role-models.tsx";
-import { roleLabels } from "./models.ts";
+import { PermissionNotice } from "./permission-notice.tsx";
 import "./app.css";
 
 const statuses: Record<string, string> = {
@@ -103,26 +103,25 @@ function Team({ threadId, environment }: { threadId: string; environment: { id: 
   const [mode, setMode] = useState<"implement" | "audit">("implement");
   const [selected, select] = useState<string | null>(null);
   const [feedback, notify] = useState("");
-  const [fallback, setFallback] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<PermissionConflict | null>(null);
   const starting = useRef(false);
   const runId = selected ?? data?.[0]?.id ?? null;
 
-  async function start() {
+  async function start(useChatModel = false) {
     if (!task.trim() || starting.current) return;
     starting.current = true;
     notify("");
     try {
-      const result = await mutate({ threadId, task, mode, useChatModel: !!fallback });
+      const result = await mutate({ threadId, task, mode, useChatModel });
       if ("conflict" in result) {
-        setFallback(result.chatModel);
-        notify(`Режим «${result.permissionMode}» не поддерживают роли: ${result.roles.map(role => roleLabels[role]).join(", ")}. Для этого запуска их можно перевести на ${result.chatModel}.`);
+        setConflict(result);
         return;
       }
-      setFallback(null);
+      setConflict(null);
       select(result.runId);
       if (result.reused) notify("В этом чате уже выполняется запуск команды. Открыли его.");
     } catch (error) {
-      setFallback(null);
+      setConflict(null);
       notify(error instanceof Error ? error.message : "Не удалось запустить команду.");
     }
     finally { starting.current = false; }
@@ -138,16 +137,17 @@ function Team({ threadId, environment }: { threadId: string; environment: { id: 
         <div className="et-actions">
           <select aria-label="Режим работы" value={mode} onChange={(event) => {
             setMode(event.target.value === "audit" ? "audit" : "implement");
-            setFallback(null);
+            setConflict(null);
             notify("");
           }}>
             <option value="implement">Разработка и приёмка</option><option value="audit">Аудит без правок</option>
           </select>
           <button type="submit" disabled={!task.trim() || isPending}>
-            {isPending ? "Запускаем…" : fallback ? "Запустить на модели чата" : "Запустить команду"}
+            {isPending ? "Запускаем…" : "Запустить команду"}
           </button>
         </div>
       </form>
+      {conflict && <PermissionNotice conflict={conflict} disabled={!task.trim() || isPending} onFallback={() => void start(true)} />}
       {feedback && <p role="status" className="et-note">{feedback}</p>}
       {error && <p role="alert" className="et-note">История недоступна. <button onClick={() => void refetch().catch(() => {})}>Повторить</button></p>}
       {!!data?.length && <div className="et-history"><label>Запуск
