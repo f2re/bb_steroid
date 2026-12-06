@@ -10,6 +10,7 @@
 | Файлы сессии, сравнение и чат для объяснений | [plugins/session-files](plugins/session-files) |
 | Автоматическая проверка зон ответственности и Git-история | [plugins/zones-review](plugins/zones-review) |
 | Персональная лента GitLab, тикеты, МР, замечания и рабочие копии BB | [plugins/gitlab-activity](plugins/gitlab-activity) |
+| Глобальная инженерная команда, делегирование и независимая приёмка | [plugins/engineering-team](plugins/engineering-team) |
 | Тема, интерфейс, порядок провайдеров, настройки истории и служб ИИ | [profiles/personal.json](profiles/personal.json) |
 | Версии дополнительных плагинов | [profiles/addons.json](profiles/addons.json) |
 | Шаблоны для избранного BB | [prompts/](prompts/) |

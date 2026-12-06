@@ -33,6 +33,7 @@ function run(binary, args, cwd = root, display = args) {
 const command = (...args) => run(bbBinary, args);
 const inventory = new Map(flags.has("--dry-run") ? [] : bb(["plugin", "list"]).plugins.map((plugin) => [plugin.id, plugin]));
 const settingValue = (value) => typeof value === "string" ? value : JSON.stringify(value);
+if (!inventory.get("workflows")?.enabled) command("plugin", "enable", "workflows");
 
 for (const { name, source } of collection.plugins) {
   const path = resolve(root, source);
