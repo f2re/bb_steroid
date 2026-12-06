@@ -28,11 +28,11 @@ const meta = {
   ],
   inputSchema: object({ task: { type: "string", minLength: 1, maxLength: 6000 }, mode: { enum: ["implement", "audit"] } }),
 };
-export function createWorkflowSource(models: RoleModels, mode: "implement" | "audit" = "implement") {
+export function createWorkflowSource(models: RoleModels, mode: "implement" | "audit" = "implement", inherited: readonly Role[] = []) {
   // BB requires literal provider, model and reasoning values in each agent call.
   const dispatch = (Object.keys(rolePrompts) as Role[]).map((role) => {
     const { providerId, model, reasoningLevel } = models[role];
-    const options = mode === "audit" && role === "programmer" ? "" :
+    const options = inherited.includes(role) || (mode === "audit" && role === "programmer") ? "" :
       `,provider:${JSON.stringify(providerId)},model:${JSON.stringify(model)},reasoningLevel:${JSON.stringify(reasoningLevel)}`;
     return `${role}: (prompt, label, phase, schema) => agent(prompt, {label:label,phase:phase,schema:schema${options}})`;
   }).join(",\n");

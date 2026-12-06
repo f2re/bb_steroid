@@ -7,6 +7,7 @@ import { ComposerTeam, reviewTab } from "./composer-team.tsx";
 import { isRunning } from "./progress.ts";
 import { useWatchRun } from "./watch-run.ts";
 import { newModelsTab, NewThreadModelsButton, RoleModelsEditor } from "./role-models.tsx";
+import { roleLabels } from "./models.ts";
 import "./app.css";
 
 const statuses: Record<string, string> = {
@@ -70,6 +71,7 @@ function RunDetail({ threadId, runId, onFinished }: { threadId: string; runId: s
       }}>Остановить</button>}
     </div>
     {feedback && <p role="status" className="et-note">{feedback}</p>}
+    {data.run.status === "failed" && data.run.error && <p role="alert" className="et-note">{data.run.error}</p>}
     <details className="et-task"><summary>Исходное поручение</summary><p>{data.task}</p></details>
     <ol className="et-steps">
       {!data.calls.some(call => call.phase === "Оркестрация") && <li className="et-step"><span className="et-marker" data-status="succeeded" aria-hidden="true" /><div>
@@ -101,6 +103,7 @@ function Team({ threadId, environment }: { threadId: string; environment: { id: 
   const [mode, setMode] = useState<"implement" | "audit">("implement");
   const [selected, select] = useState<string | null>(null);
   const [feedback, notify] = useState("");
+  const [fallback, setFallback] = useState<string | null>(null);
   const starting = useRef(false);
   const runId = selected ?? data?.[0]?.id ?? null;
 
@@ -109,10 +112,19 @@ function Team({ threadId, environment }: { threadId: string; environment: { id: 
     starting.current = true;
     notify("");
     try {
-      const result = await mutate({ threadId, task, mode });
+      const result = await mutate({ threadId, task, mode, useChatModel: !!fallback });
+      if ("conflict" in result) {
+        setFallback(result.chatModel);
+        notify(`Режим «${result.permissionMode}» не поддерживают роли: ${result.roles.map(role => roleLabels[role]).join(", ")}. Для этого запуска их можно перевести на ${result.chatModel}.`);
+        return;
+      }
+      setFallback(null);
       select(result.runId);
       if (result.reused) notify("В этом чате уже выполняется запуск команды. Открыли его.");
-    } catch (error) { notify(error instanceof Error ? error.message : "Не удалось запустить команду."); }
+    } catch (error) {
+      setFallback(null);
+      notify(error instanceof Error ? error.message : "Не удалось запустить команду.");
+    }
     finally { starting.current = false; }
   }
   return <div className="et-panel">
@@ -124,10 +136,16 @@ function Team({ threadId, environment }: { threadId: string; environment: { id: 
             placeholder="Ожидаемый результат и критерии приёмки" readOnly={isPending} />
         </label>
         <div className="et-actions">
-          <select aria-label="Режим работы" value={mode} onChange={(event) => setMode(event.target.value === "audit" ? "audit" : "implement")}>
+          <select aria-label="Режим работы" value={mode} onChange={(event) => {
+            setMode(event.target.value === "audit" ? "audit" : "implement");
+            setFallback(null);
+            notify("");
+          }}>
             <option value="implement">Разработка и приёмка</option><option value="audit">Аудит без правок</option>
           </select>
-          <button type="submit" disabled={!task.trim() || isPending}>{isPending ? "Запускаем…" : "Запустить команду"}</button>
+          <button type="submit" disabled={!task.trim() || isPending}>
+            {isPending ? "Запускаем…" : fallback ? "Запустить на модели чата" : "Запустить команду"}
+          </button>
         </div>
       </form>
       {feedback && <p role="status" className="et-note">{feedback}</p>}

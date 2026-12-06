@@ -1,7 +1,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { api, hostApi, launch } from "./contract.ts";
 import { z } from "zod";
-import { defaultModels, readRoleModels } from "./models.ts";
+import { defaultModels, incompatibleRoles, readRoleModels, roleLabels } from "./models.ts";
 
 export default function plugin(bb: BbPluginApi) {
   const host = bb.hosts.experimental_client({ contract: hostApi });
@@ -17,7 +17,7 @@ export default function plugin(bb: BbPluginApi) {
   });
   settings.onChange(() => bb.rpc.experimental_invalidate(["role-models"]));
   const models = async () => readRoleModels((await settings.get()).roleModels);
-  const starting = new Map<string, Promise<{ runId: string; status: string; reused?: boolean }>>();
+  const starting = new Map<string, Promise<typeof api.start.output._output>>();
   async function context(threadId: string, signal: AbortSignal) {
     const [thread, server] = await Promise.all([bb.sdk.threads.get({ threadId, signal }), bb.sdk.system.config({ signal })]);
     if (!thread.environmentId || thread.visibility !== "visible" || !server.primaryHostId) {
@@ -31,15 +31,25 @@ export default function plugin(bb: BbPluginApi) {
     const { hostId, input } = await context(threadId, signal);
     return host.call("list", input, { hostId, signal });
   }
-  function start({ threadId, task, mode }: typeof launch._output, signal: AbortSignal) {
+  function start({ threadId, task, mode, useChatModel }: typeof launch._output, signal: AbortSignal) {
     const current = starting.get(threadId);
-    if (current) return current.then((run) => ({ ...run, reused: true }));
+    if (current) return current.then((result) => "runId" in result ? { ...result, reused: true } : result);
     const job = (async () => {
       const { hostId, input } = await context(threadId, signal);
       const runs = await host.call("list", input, { hostId, signal });
       const running = runs.find((run) => ["queued", "running"].includes(run.status));
       if (running) return { runId: running.id, status: running.status, reused: true };
-      const started = await host.call("start", { ...input, task, mode, models: await models() }, { hostId, signal });
+      const [selected, execution, providers] = await Promise.all([
+        models(), bb.sdk.threads.defaultExecutionOptions({ threadId, signal }),
+        bb.sdk.providers.list({ environmentId: input.environmentId, signal }),
+      ]);
+      if (!execution) throw new Error("BB ещё не определил параметры запуска этого чата.");
+      const modes = new Map(providers.map(provider => [provider.id, provider.capabilities.permissionModes]));
+      const roles = incompatibleRoles(selected, mode, execution.permissionMode, modes);
+      if (roles.length && !useChatModel) return {
+        conflict: "permission-mode" as const, permissionMode: execution.permissionMode, chatModel: execution.model, roles,
+      };
+      const started = await host.call("start", { ...input, task, mode, models: selected, inheritedRoles: roles }, { hostId, signal });
       bb.rpc.experimental_invalidate([threadId]);
       return started;
     })().finally(() => { starting.delete(threadId); });
@@ -65,9 +75,10 @@ export default function plugin(bb: BbPluginApi) {
       return result;
     },
   });
+  const usage = 'bb engineering-team start [--audit] [--use-chat-model] "Задача"';
   bb.cli.register({
     name: "engineering-team", summary: "Глобальный запуск инженерной команды BB", commands: [
-      { name: "start", summary: "Начать работу с архитектором и приёмкой", usage: 'bb engineering-team start [--audit] "Задача"' },
+      { name: "start", summary: "Начать работу с архитектором и приёмкой", usage },
       { name: "list", summary: "Показать запуски команды в текущем чате", usage: "bb engineering-team list" },
     ],
     async run(argv, ctx) {
@@ -76,12 +87,15 @@ export default function plugin(bb: BbPluginApi) {
       if (argv[0] === "list" && argv.length === 1) {
         return { exitCode: 0, stdout: JSON.stringify(await list(ctx.threadId, signal)) + "\n" };
       }
-      const audit = argv[1] === "--audit";
-      if (argv[0] !== "start" || argv.length !== (audit ? 3 : 2)) {
-        return { exitCode: 2, stderr: 'bb engineering-team start [--audit] "Задача" или bb engineering-team list\n' };
+      const flags = argv.slice(1, -1);
+      if (argv[0] !== "start" || argv.length < 2 || flags.some(flag => flag !== "--audit" && flag !== "--use-chat-model") ||
+        new Set(flags).size !== flags.length) {
+        return { exitCode: 2, stderr: usage + "\n" };
       }
-      const request = launch.parse({ threadId: ctx.threadId, mode: audit ? "audit" : "implement", task: argv.at(-1) });
+      const request = launch.parse({ threadId: ctx.threadId, mode: flags.includes("--audit") ? "audit" : "implement",
+        task: argv.at(-1), useChatModel: flags.includes("--use-chat-model") });
       const result = await start(request, signal);
+      if ("conflict" in result) return { exitCode: 2, stderr: `Режим «${result.permissionMode}» не поддерживают выбранные модели ролей: ${result.roles.map(role => roleLabels[role]).join(", ")}. Для этого запуска можно использовать модель чата ${result.chatModel} с --use-chat-model.\n` };
       return { exitCode: 0, stdout: JSON.stringify({ ...result, previewDirective: `::workflow-preview{run="${result.runId}"}` }) + "\n" };
     },
   });

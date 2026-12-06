@@ -54,8 +54,8 @@ export default experimental_defineHostEntry({
         .filter((run) => run.name === workflowName && run.originThreadId === context.threadId);
     },
     async start(input, { signal }) {
-      const { task, mode, models } = input;
-      const source = createWorkflowSource(models, mode);
+      const { task, mode, models, inheritedRoles } = input;
+      const source = createWorkflowSource(models, mode, inheritedRoles);
       const payload = await invoke(input, ["run", "--script", source, "--args", JSON.stringify({ task, mode })], signal);
       return records.started.parse(JSON.parse(payload));
     },

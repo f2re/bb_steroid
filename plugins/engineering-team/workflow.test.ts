@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { createWorkflowSource } from "./workflow.ts";
-import { defaultModels, solAuditModels, type RoleModels } from "./models.ts";
+import { defaultModels, incompatibleRoles, solAuditModels, type Role, type RoleModels } from "./models.ts";
 
 const plan = { decision: "Existing entry point", rationale: "One caller contract", scope: ["src/task.ts"],
   criteria: ["The entry point returns the verified value"], assignment: "Implement", baseline: [], blocker: "" };
@@ -12,11 +12,11 @@ const audit = { verdict: "accepted", rationale: "Verified the actual behavior", 
 const rejection = { ...audit, verdict: "needs_changes", findings: ["Wrong status"],
   checks: [{ ...audit.checks[0], status: "failed", evidence: "Observed 4, expected 2" }] };
 
-async function simulate(mode: "implement" | "audit", replies: unknown[], task = "Test", models: RoleModels = defaultModels) {
+async function simulate(mode: "implement" | "audit", replies: unknown[], task = "Test", models: RoleModels = defaultModels, inherited: Role[] = []) {
   const steps: string[] = [];
   const prompts: string[] = [];
   const selections: string[] = [];
-  const workflowSource = createWorkflowSource(models, mode);
+  const workflowSource = createWorkflowSource(models, mode, inherited);
   const body = workflowSource.slice(workflowSource.indexOf("\n") + 1);
   const result = await runInNewContext("(async()=>{" + body + "})()", {
     args: { task, mode }, phase() {}, log() {}, budget: () => ({ maxAgentCalls: 6 }),
@@ -32,6 +32,15 @@ async function simulate(mode: "implement" | "audit", replies: unknown[], task = 
   assert.equal(replies.length, 0);
   return { steps, prompts, selections, result };
 }
+test("same-mode fallback inherits the chat model for incompatible roles only", async () => {
+  const providers = new Map([["antigravity-plus", ["accept-edits", "full"]], ["codex", ["accept-edits", "auto", "full"]]]);
+  const roles = incompatibleRoles(solAuditModels, "audit", "auto", providers);
+  assert.deepEqual(roles, ["orchestrator", "architect"]);
+  assert.deepEqual(incompatibleRoles(defaultModels, "implement", "accept-edits", providers), []);
+  const { selections, result } = await simulate("audit", [plan, audit], "test", solAuditModels, roles);
+  assert.deepEqual(selections, ["//", "//", "codex/gpt-6.2-sol/medium"]);
+  assert.equal(result.verdict, "accepted");
+});
 test("hands confirmed defects back once and runs independent acceptance again", async () => {
   const { steps, selections, result } = await simulate("implement", [plan, implementation, rejection, implementation, audit], "Test", solAuditModels);
   assert.deepEqual(steps, ["Оркестратор", "Архитектор", "Программист", "Аудитор", "Программист · исправление", "Аудитор · повторно"]);
