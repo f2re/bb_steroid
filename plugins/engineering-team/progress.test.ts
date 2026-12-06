@@ -12,8 +12,12 @@ function run(phase: string, calls: Detail["calls"], task = "Исправить �
 
 test("waits for confirmed worker activity and uses the actual task topic", () => {
   assert.equal(teamProgress(run("Архитектура", [])).caption, "Делегирую задачу архитектору");
-  assert.equal(teamProgress(run("Архитектура", [call("Архитектура", "queued")])).speaker, "orchestrator");
-  assert.equal(teamProgress(run("Архитектура", [call("Архитектура", "running")])).caption, "Думаю над решением");
+  const queued = teamProgress(run("Архитектура", [call("Архитектура", "queued")]));
+  assert.equal(queued.speaker, "orchestrator");
+  assert.equal(queued.compactCaption, "Делегирую");
+  const working = teamProgress(run("Архитектура", [call("Архитектура", "running")]));
+  assert.equal(working.caption, "Делегировано архитектору · Думаю над решением");
+  assert.equal(working.compactCaption, "Думаю");
   assert.equal(teamProgress(run("Архитектура", [call("Архитектура", "running")], "Уточнить поведение МРЛ")).caption, "Разбираюсь с МРЛ");
 });
 
@@ -23,6 +27,7 @@ test("shows the return to the programmer and keeps failed acceptance visible", (
   assert.equal(teamProgress(started).caption, "Возвращаю замечания программисту");
   started.calls.push(call("Исправление", "running", 4));
   assert.equal(teamProgress(started).speaker, "programmer");
+  assert.equal(teamProgress(started).compactCaption, "На доработку");
   started.run.status = "failed";
   assert.equal(teamProgress(started).roleSteps.find(({ id }) => id === "programmer")?.state, "failed");
 });

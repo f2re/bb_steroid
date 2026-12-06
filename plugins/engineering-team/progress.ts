@@ -2,9 +2,9 @@ import type { Detail } from "./contract.ts";
 
 export const roles = [
   { id: "orchestrator", label: "Оркестратор", icon: "Workflow", job: "Передаёт поручение и собирает результат." },
-  { id: "architect", label: "Архитектор", icon: "Compass", job: "Определяет решение, границы и критерии приёмки." },
+  { id: "architect", label: "Архитектор", icon: "FileText", job: "Определяет решение, границы и критерии приёмки." },
   { id: "programmer", label: "Программист", icon: "Code", job: "Меняет код и фиксирует результаты проверок." },
-  { id: "auditor", label: "Аудитор", icon: "ShieldCheck", job: "Проверяет код, подтверждения и выполнение критериев." },
+  { id: "auditor", label: "Аудитор", icon: "Search", job: "Проверяет код, подтверждения и выполнение критериев." },
 ] as const;
 export type Role = typeof roles[number]["id"];
 type Call = Detail["calls"][number];
@@ -59,11 +59,13 @@ export function teamProgress(detail?: Detail) {
   let caption = "Передайте текст из поля ввода инженерной команде.";
   if (running) {
     if (speaker === "architect") caption = /(?:^|[^\p{L}])МРЛ(?:$|[^\p{L}])/iu.test(detail?.task ?? "")
-      ? "Разбираюсь с МРЛ" : "Думаю над решением";
-    else if (speaker === "programmer") caption = phase === "Исправление" ? "Исправляю замечания аудитора" : "Вношу правки по плану";
+      ? "Разбираюсь с МРЛ" : "Делегировано архитектору · Думаю над решением";
+    else if (speaker === "programmer") caption = phase === "Исправление" ? "Исправляю замечания аудитора" : "План передан · Вношу правки";
     else if (speaker === "auditor") caption = phase === "Повторная приёмка" ? "Проверяю исправления"
       : detail?.mode === "audit" ? "Проверяю текущие изменения" : "Проверяю код агента";
-    else if (activeCall?.status === "queued") caption = "Жду запуска исполнителя";
+    else if (activeCall?.status === "queued") {
+      caption = `Делегировал: ${roles.find(({ id }) => id === plannedRole)?.label ?? "исполнитель"} в очереди`;
+    }
     else if (phase === "Исправление") caption = "Возвращаю замечания программисту";
     else if (plannedRole && activeCall?.status !== "succeeded") {
       caption = plannedRole === "architect" ? "Делегирую задачу архитектору"
@@ -78,5 +80,12 @@ export function teamProgress(detail?: Detail) {
             : roleSteps[0].state === "stopped" ? "Команда остановлена" : "Запуск завершён";
   }
   const hop: Role | undefined = detail?.mode === "audit" && plannedRole === "programmer" ? undefined : plannedRole;
-  return { roleSteps, speaker, caption, hop, returning: running && phase === "Исправление", running };
+  const compactCaption = !running ? caption
+    : phase === "Исправление" ? "На доработку"
+      : phase === "Повторная приёмка" ? "Перепроверяю"
+        : speaker === "auditor" ? "Проверяю код"
+          : speaker === "programmer" ? "Вношу правки"
+            : speaker === "architect" && caption.startsWith("Делегировано") ? "Думаю"
+              : caption.startsWith("Делег") ? "Делегирую" : caption;
+  return { roleSteps, speaker, caption, compactCaption, hop, returning: running && phase === "Исправление", running };
 }
