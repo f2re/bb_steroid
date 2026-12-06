@@ -6,6 +6,7 @@ import { api, type Result } from "./contract.ts";
 import { ComposerTeam, reviewTab } from "./composer-team.tsx";
 import { isRunning } from "./progress.ts";
 import { useWatchRun } from "./watch-run.ts";
+import { newModelsTab, NewThreadModelsButton, RoleModelsEditor } from "./role-models.tsx";
 import "./app.css";
 
 const statuses: Record<string, string> = {
@@ -71,11 +72,11 @@ function RunDetail({ threadId, runId, onFinished }: { threadId: string; runId: s
     {feedback && <p role="status" className="et-note">{feedback}</p>}
     <details className="et-task"><summary>Исходное поручение</summary><p>{data.task}</p></details>
     <ol className="et-steps">
-      <li className="et-step"><span className="et-marker" data-status="succeeded" aria-hidden="true" /><div>
+      {!data.calls.some(call => call.phase === "Оркестрация") && <li className="et-step"><span className="et-marker" data-status="succeeded" aria-hidden="true" /><div>
         <strong>Оркестратор</strong>
         <p className="et-muted">{data.mode === "audit" ? "Ставит задачу архитектору, затем передаёт критерии независимому аудитору."
           : "Ставит задачу архитектору, передаёт план программисту и результат независимому аудитору."}</p>
-      </div></li>
+      </div></li>}
       {data.calls.map((call) => <li key={call.index} className="et-step">
         <span className="et-marker" data-status={call.status} aria-hidden="true" />
         <details>
@@ -116,6 +117,7 @@ function Team({ threadId, environment }: { threadId: string; environment: { id: 
   }
   return <div className="et-panel">
     {!environment ? <p className="et-note">Для команды нужен чат с рабочей папкой.</p> : <>
+      <details className="et-model-details"><summary>Модели команды</summary><RoleModelsEditor environmentId={environment.id} /></details>
       <form className="et-launch" onSubmit={(event) => { event.preventDefault(); void start(); }}>
         <label>Поручение команде
           <textarea rows={2} maxLength={6000} value={task} onChange={(event) => setTask(event.target.value)}
@@ -144,6 +146,11 @@ function Team({ threadId, environment }: { threadId: string; environment: { id: 
 export default definePluginApp((app) => {
   app.composer.customize({ id: "team-progress", scopes: ["thread"],
     banners: [{ id: "engineering-team", chrome: "bare", component: ComposerTeam }] });
+  app.composer.customize({ id: "team-models", scopes: ["new-thread"],
+    banners: [{ id: "engineering-team-models", chrome: "bare", component: NewThreadModelsButton }] });
+  app.slots.experimental_newThreadPanelAction({ id: newModelsTab.id, title: "Модели команды", icon: "Settings", layout: "flush",
+    component: () => <div className="et-panel"><RoleModelsEditor /></div> });
+  app.slots.settingsSection({ id: "role-models", title: "Модели команды", component: RoleModelsEditor });
   app.slots.experimental_tab({ ...reviewTab, title: "Инженерная команда", icon: "Workflow", layout: "flush",
     component: (props) => <Team key={props.threadId} {...props} />,
   });

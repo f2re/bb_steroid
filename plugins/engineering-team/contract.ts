@@ -1,5 +1,6 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { roleModels } from "./models.ts";
 
 export const thread = z.object({ threadId: z.string().regex(/^[\w-]{1,160}$/) });
 const id = z.string().regex(/^[\w-]{1,160}$/);
@@ -22,6 +23,8 @@ const call = z.object({ index: z.number().int(), label: z.string(), phase: z.str
   worker: id.nullable(), model: z.string().nullable(), result: result.nullable() });
 const detail = z.object({ run, task: z.string(), mode: z.string(), calls: z.array(call), result: result.nullable() });
 export const api = defineRpcContract({
+  models: { input: z.object({}), output: roleModels, tags: () => ["role-models"] },
+  saveModels: { input: roleModels, output: roleModels },
   list: { input: thread, output: z.array(run), tags: ({ threadId }) => [threadId] },
   start: { input: launch, output: started },
   detail: { input: thread.extend({ runId: id }), output: detail, tags: ({ threadId }) => [threadId] },
@@ -30,7 +33,7 @@ export const api = defineRpcContract({
 const context = thread.extend({ projectId: id, environmentId: id, serverUrl: z.string().url() });
 export const hostApi = defineRpcContract({
   list: { input: context, output: z.array(run) },
-  start: { input: context.extend(launch.shape), output: started },
+  start: { input: context.extend({ ...launch.shape, models: roleModels }), output: started },
   detail: { input: context.extend({ runId: id }), output: detail },
   stop: { input: context.extend({ runId: id }), output: z.object({ stopped: z.boolean() }) },
 });

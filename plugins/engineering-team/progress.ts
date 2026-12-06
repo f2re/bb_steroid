@@ -1,12 +1,13 @@
 import type { Detail } from "./contract.ts";
+import type { Role } from "./models.ts";
+export type { Role } from "./models.ts";
 
 export const roles = [
-  { id: "orchestrator", label: "Оркестратор", icon: "Workflow", job: "Передаёт поручение и собирает результат." },
+  { id: "orchestrator", label: "Оркестратор", icon: "Workflow", job: "Уточняет цель и приоритет проверки." },
   { id: "architect", label: "Архитектор", icon: "FileText", job: "Определяет решение, границы и критерии приёмки." },
   { id: "programmer", label: "Программист", icon: "Code", job: "Меняет код и фиксирует результаты проверок." },
   { id: "auditor", label: "Аудитор", icon: "Search", job: "Проверяет код, подтверждения и выполнение критериев." },
 ] as const;
-export type Role = typeof roles[number]["id"];
 type Call = Detail["calls"][number];
 export type RoleState = "idle" | "waiting" | "active" | "done" | "failed" | "skipped" | "stopped";
 export const roleStateText: Record<RoleState, string> = {
@@ -15,6 +16,7 @@ export const roleStateText: Record<RoleState, string> = {
 };
 
 const phaseRoles: Readonly<Record<string, Role>> = {
+  Оркестрация: "orchestrator",
   Архитектура: "architect", Реализация: "programmer", Приёмка: "auditor",
   Исправление: "programmer", "Повторная приёмка": "auditor",
 };
@@ -50,7 +52,7 @@ export function teamProgress(detail?: Detail) {
       state = detail.run.status === "failed" ? "failed" : "stopped";
     }
     if (detail?.mode === "audit" && role.id === "programmer") state = "skipped";
-    if (detail && role.id === "orchestrator") state = running ? "active"
+    if (detail && role.id === "orchestrator" && !call) state = running ? "active"
       : detail.run.status === "failed" ? "failed"
         : ["cancelled", "canceled"].includes(detail.run.status) ? "stopped" : "done";
     return { ...role, call, state };
@@ -58,7 +60,8 @@ export function teamProgress(detail?: Detail) {
 
   let caption = "Передайте текст из поля ввода инженерной команде.";
   if (running) {
-    if (speaker === "architect") caption = /(?:^|[^\p{L}])МРЛ(?:$|[^\p{L}])/iu.test(detail?.task ?? "")
+    if (phase === "Оркестрация") caption = "Уточняю задачу";
+    else if (speaker === "architect") caption = /(?:^|[^\p{L}])МРЛ(?:$|[^\p{L}])/iu.test(detail?.task ?? "")
       ? "Разбираюсь с МРЛ" : "Делегировано архитектору · Думаю над решением";
     else if (speaker === "programmer") caption = phase === "Исправление" ? "Исправляю замечания аудитора" : "План передан · Вношу правки";
     else if (speaker === "auditor") caption = phase === "Повторная приёмка" ? "Проверяю исправления"

@@ -94,7 +94,7 @@ function TeamAtComposer({ threadId }: { threadId: string }) {
       }
     } catch {
       setFault(true);
-      notify("Не удалось передать задачу. Текст остался в поле ввода.");
+      notify("Не удалось запустить команду. Проверьте модели в её вкладке. Текст сохранён.");
     } finally { sending.current = false; }
   };
   return <section className="et-composer-team" aria-label="Разработка и приёмка" onKeyDown={(event) => {

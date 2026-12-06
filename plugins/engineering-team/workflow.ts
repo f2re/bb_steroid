@@ -1,4 +1,5 @@
 import { boundary, rolePrompts } from "./prompts.ts";
+import type { Role, RoleModels } from "./models.ts";
 
 export const workflowName = "engineering-team";
 const schemaText = { type: "string", maxLength: 1500 };
@@ -6,6 +7,7 @@ const evidenceList = { type: "array", maxItems: 12, items: schemaText };
 const object = (fields: Record<string, object>) => ({
   type: "object", additionalProperties: false, properties: fields, required: Object.keys(fields),
 });
+const coordination = object({ decision: schemaText, rationale: schemaText });
 const architecture = object({ decision: schemaText, rationale: schemaText, scope: evidenceList, criteria: evidenceList,
   assignment: schemaText, baseline: evidenceList, blocker: schemaText });
 const implementation = object({ result: schemaText, rationale: schemaText, files: evidenceList, checks: evidenceList, blocker: schemaText });
@@ -17,6 +19,7 @@ const audit = object({ verdict: { enum: ["accepted", "needs_changes", "blocked"]
 const meta = {
   name: workflowName, description: "Архитектор ставит задачу, программист реализует, независимый аудитор принимает.",
   phases: [
+    { title: "Оркестрация", detail: "Цель, ограничения и приоритет проверки" },
     { title: "Архитектура", detail: "Границы и условия приёмки" },
     { title: "Реализация", detail: "Изменения и проверки автора" },
     { title: "Приёмка", detail: "Независимый вердикт по готовой работе" },
@@ -25,22 +28,35 @@ const meta = {
   ],
   inputSchema: object({ task: { type: "string", minLength: 1, maxLength: 6000 }, mode: { enum: ["implement", "audit"] } }),
 };
-export const workflowSource = `export const meta = ${JSON.stringify(meta)};
+export function createWorkflowSource(models: RoleModels, mode: "implement" | "audit" = "implement") {
+  // BB requires literal provider, model and reasoning values in each agent call.
+  const dispatch = (Object.keys(rolePrompts) as Role[]).map((role) => {
+    const { providerId, model, reasoningLevel } = models[role];
+    const options = mode === "audit" && role === "programmer" ? "" :
+      `,provider:${JSON.stringify(providerId)},model:${JSON.stringify(model)},reasoningLevel:${JSON.stringify(reasoningLevel)}`;
+    return `${role}: (prompt, label, phase, schema) => agent(prompt, {label:label,phase:phase,schema:schema${options}})`;
+  }).join(",\n");
+  return `export const meta = ${JSON.stringify(meta)};
 const roles = ${JSON.stringify(rolePrompts)};
-const schemas = ${JSON.stringify({ architecture, implementation, audit })};
+const schemas = ${JSON.stringify({ coordination, architecture, implementation, audit })};
 const rule = ${JSON.stringify(boundary)};
+const dispatch = {${dispatch}};
 const task = { request: args.task, mode: args.mode };
 function block(name, value) {
   const json = JSON.stringify(value).replace(/[<>]/g, char => String.fromCharCode(92) + "u00" + char.charCodeAt(0).toString(16));
   return "<" + name + ">" + json + "</" + name + ">";
 }
 function worker(role, title, phaseTitle, schema, instruction, evidence) {
-  return agent([rule, roles[role], instruction, block("USER_REQUEST", task), block("HANDOFF", evidence)].join("\\n\\n"),
-    { label: title, phase: phaseTitle, schema });
+  const prompt = [rule, roles[role], instruction, block("USER_REQUEST", task), block("HANDOFF", evidence)].join("\\n\\n");
+  return dispatch[role](prompt, title, phaseTitle, schema);
 }
+phase("Оркестрация");
+const brief = await worker("orchestrator", "Оркестратор", "Оркестрация", schemas.coordination,
+  "Prepare a brief for the architect within the selected mode.", {});
 phase("Архитектура");
 const plan = await worker("architect", "Архитектор", "Архитектура", schemas.architecture,
-  args.mode === "audit" ? "Define how to audit the current changes. Do not propose implementation work." : "Plan implementation.", {});
+  args.mode === "audit" ? "Define how to audit the current changes. Do not propose implementation work." : "Plan implementation.",
+  { brief: brief?.decision ?? "" });
 if (!plan || plan.blocker || !plan.criteria.length || !plan.criteria.every(item => item.trim()) ||
     (args.mode === "implement" && (!plan.assignment.trim() || !plan.scope.some(item => item.trim())))) {
   return { verdict: "blocked", rationale: plan?.blocker || "Архитектор не передал поручение или критерии приёмки." };
@@ -64,7 +80,7 @@ const inRange = (check) => check.criterion >= 0 && check.criterion <= criteria.l
 const evidencedChanges = (review) => review?.verdict === "needs_changes" && review.rationale.trim() &&
   review.findings.length > 0 && review.findings.every(finding => finding.trim()) &&
   review.checks.every(inRange) && review.checks.some(check => check.status === "failed" && hasEvidence(check));
-if (evidencedChanges(audit) && args.mode === "implement" && budget().maxAgentCalls >= 5) {
+if (evidencedChanges(audit) && args.mode === "implement" && budget().maxAgentCalls >= 6) {
   log("Оркестратор вернул подтверждённые замечания программисту.");
   phase("Исправление");
   const repair = await worker("programmer", "Программист · исправление", "Исправление", schemas.implementation,
@@ -82,3 +98,4 @@ if (!audit || !audit.rationale.trim() || !audit.checks.every(inRange) ||
 }
 return { verdict: audit.verdict, rationale: audit.rationale, findings: audit.findings, checks: audit.checks };
 `;
+}

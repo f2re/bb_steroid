@@ -34,3 +34,23 @@
 .et-report :is(ul, ol) { padding-inline-start: 16px; }
 .et-report ol { list-style: decimal; }
 .et-verdict { margin-top: 7px; border-top: 1px solid var(--color-border); padding-top: 6px; }
+.et-new-team { display: flex; justify-content: flex-end; padding: 2px 4px; }
+.et-new-team button, .et-model-presets button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  font-size: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+.et-new-team button:hover, .et-model-presets button:enabled:hover { background: var(--color-muted); }
+.et-new-team svg, .et-model-role > span svg { width: 14px; height: 14px; flex: none; }
+.et-model-details { margin-block-end: 8px; }
+.et-models { display: grid; gap: 6px; padding-block: 6px; font-size: 12px; }
+.et-models p { margin: 0; }
+.et-model-role { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 10px; }
+.et-model-role > span { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.et-model-presets { display: flex; flex-wrap: wrap; gap: 5px; }
+.et-model-presets button:disabled { color: var(--color-muted-foreground); }
+.et-new-team button:focus-visible, .et-models button:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 1px; }

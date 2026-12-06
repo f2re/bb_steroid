@@ -1,8 +1,22 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { api, hostApi, launch } from "./contract.ts";
+import { z } from "zod";
+import { defaultModels, readRoleModels } from "./models.ts";
 
 export default function plugin(bb: BbPluginApi) {
   const host = bb.hosts.experimental_client({ contract: hostApi });
+  const settings = bb.settings.define({
+    roleModels: {
+      type: "string", label: "Модели ролей · JSON",
+      description: "Для визуального выбора откройте «Модели команды». Здесь хранится переносимая конфигурация.",
+      experimental_multiline: true, default: JSON.stringify(defaultModels, null, 2),
+      experimental_schema: z.string().max(3000).refine((value) => {
+        try { return !!readRoleModels(value); } catch { return false; }
+      }, "Укажите провайдера, модель и глубину для каждой из четырёх ролей."),
+    },
+  });
+  settings.onChange(() => bb.rpc.experimental_invalidate(["role-models"]));
+  const models = async () => readRoleModels((await settings.get()).roleModels);
   const starting = new Map<string, Promise<{ runId: string; status: string; reused?: boolean }>>();
   async function context(threadId: string, signal: AbortSignal) {
     const [thread, server] = await Promise.all([bb.sdk.threads.get({ threadId, signal }), bb.sdk.system.config({ signal })]);
@@ -25,7 +39,7 @@ export default function plugin(bb: BbPluginApi) {
       const runs = await host.call("list", input, { hostId, signal });
       const running = runs.find((run) => ["queued", "running"].includes(run.status));
       if (running) return { runId: running.id, status: running.status, reused: true };
-      const started = await host.call("start", { ...input, task, mode }, { hostId, signal });
+      const started = await host.call("start", { ...input, task, mode, models: await models() }, { hostId, signal });
       bb.rpc.experimental_invalidate([threadId]);
       return started;
     })().finally(() => { starting.delete(threadId); });
@@ -33,6 +47,11 @@ export default function plugin(bb: BbPluginApi) {
     return job;
   }
   bb.rpc.register(api, {
+    models,
+    async saveModels(next) {
+      await settings.experimental_set({ roleModels: JSON.stringify(next, null, 2) });
+      return next;
+    },
     list: ({ threadId }, { experimental_signal: signal }) => list(threadId, signal),
     start: (input, { experimental_signal: signal }) => start(input, signal),
     async detail({ threadId, runId }, { experimental_signal: signal }) {

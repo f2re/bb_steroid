@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
 import { hostApi, records } from "./contract.ts";
-import { workflowName, workflowSource } from "./workflow.ts";
+import { createWorkflowSource, workflowName } from "./workflow.ts";
 
 const exec = promisify(execFile);
 type Context = z.infer<typeof hostApi.list.input>;
@@ -54,8 +54,9 @@ export default experimental_defineHostEntry({
         .filter((run) => run.name === workflowName && run.originThreadId === context.threadId);
     },
     async start(input, { signal }) {
-      const { task, mode } = input;
-      const payload = await invoke(input, ["run", "--script", workflowSource, "--args", JSON.stringify({ task, mode })], signal);
+      const { task, mode, models } = input;
+      const source = createWorkflowSource(models, mode);
+      const payload = await invoke(input, ["run", "--script", source, "--args", JSON.stringify({ task, mode })], signal);
       return records.started.parse(JSON.parse(payload));
     },
     detail: (input, { signal }) => get(input, input.runId, signal),

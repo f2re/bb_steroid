@@ -100,6 +100,14 @@
       "commandDescriptionsEnabled": true,
       "subagentsDisabled": false
     },
+    "engineering-team": {
+      "roleModels": {
+        "orchestrator": { "providerId": "antigravity-plus", "model": "gemini-4-neon", "reasoningLevel": "medium" },
+        "architect": { "providerId": "antigravity-plus", "model": "gemini-4-neon", "reasoningLevel": "medium" },
+        "programmer": { "providerId": "antigravity-plus", "model": "gemini-4-hydrogen", "reasoningLevel": "medium" },
+        "auditor": { "providerId": "antigravity-plus", "model": "gemini-4-neon", "reasoningLevel": "medium" }
+      }
+    },
     "mcp-hub": {
       "kimiCode": true,
       "claudeCode": true,
