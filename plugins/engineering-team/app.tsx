@@ -4,6 +4,7 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { api, type PermissionConflict, type Result } from "./contract.ts";
 import { ComposerTeam, reviewTab } from "./composer-team.tsx";
+import { ComposerSendButton, ComposerSendChoice, sendMenuItem, sendPopupId } from "./composer-send.tsx";
 import { isRunning } from "./progress.ts";
 import { useWatchRun } from "./watch-run.ts";
 import { newModelsTab, NewThreadModelsButton, RoleModelsEditor } from "./role-models.tsx";
@@ -162,8 +163,13 @@ function Team({ threadId, environment }: { threadId: string; environment: { id: 
 }
 
 export default definePluginApp((app) => {
-  app.composer.customize({ id: "team-progress", scopes: ["thread"],
-    banners: [{ id: "engineering-team", chrome: "bare", component: ComposerTeam }] });
+  app.composer.customize({
+    id: "team-composer", scopes: ["thread"],
+    actions: [{ id: "send-route", component: ComposerSendButton }],
+    experimental_popups: [{ id: sendPopupId, label: "Куда отправить", component: ComposerSendChoice }],
+    sendMenu: [sendMenuItem],
+    banners: [{ id: "engineering-team", chrome: "bare", component: ComposerTeam }],
+  });
   app.composer.customize({ id: "team-models", scopes: ["new-thread"],
     banners: [{ id: "engineering-team-models", chrome: "bare", component: NewThreadModelsButton }] });
   app.slots.experimental_newThreadPanelAction({ id: newModelsTab.id, title: "Модели команды", icon: "Settings", layout: "flush",

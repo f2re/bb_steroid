@@ -76,7 +76,7 @@
   background: color-mix(in srgb, var(--et-role) 9%, var(--color-background));
 }
 .et-caption-full, .et-caption-brief { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.et-caption-brief, .et-launch-brief { display: none; }
+.et-caption-brief { display: none; }
 .et-permission-notice {
   display: grid;
   gap: 6px;
@@ -129,6 +129,44 @@
 .et-role-disclosure p { margin: 3px 0; }
 .et-role-disclosure button:hover { background: var(--color-muted); }
 @container et-team (max-width: 390px) {
-  .et-caption-full, .et-launch-full { display: none; }
-  .et-caption-brief, .et-launch-brief { display: inline; }
+  .et-caption-full { display: none; }
+  .et-caption-brief { display: inline; }
 }
+
+.et-send-route, .et-send-choice {
+  --et-team-rule: var(--color-border);
+  --et-team-muted: var(--color-muted-foreground);
+}
+.et-send-route {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding-inline: 6px;
+  border-radius: 5px;
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+}
+.et-send-route:hover { background: var(--color-muted); color: var(--color-foreground); }
+.et-send-route svg { width: 14px; height: 14px; }
+.et-send-route:focus-visible, .et-send-choice button:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 1px;
+}
+.et-send-choice {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  width: min(100%, 340px);
+  font-size: 12px;
+}
+.et-send-choice > button {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  text-align: start;
+}
+.et-send-choice > button:enabled:hover { background: var(--color-muted); }
+.et-send-choice > button:disabled, .et-send-choice > button span { color: var(--et-team-muted); }
+.et-send-choice > p { margin: 0; }
