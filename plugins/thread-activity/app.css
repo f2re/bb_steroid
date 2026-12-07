@@ -1,0 +1,32 @@
+.bb-thread-activity {
+  --activity-quiet: light-dark(#79808c, #858c9b);
+  --activity-signal: var(--activity-quiet);
+  display: inline-flex;
+  width: 22px;
+  height: 16px;
+  flex: 0 0 22px;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.bb-thread-activity > i {
+  width: 4px;
+  height: 4px;
+  flex: 0 0 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--activity-quiet) 26%, transparent);
+  transition: background-color 180ms ease;
+}
+.bb-thread-activity[data-level="4"] { --activity-signal: light-dark(#20814b, #81dba0); }
+.bb-thread-activity[data-level="3"] { --activity-signal: light-dark(#398056, #75ba8d); }
+.bb-thread-activity[data-level="2"] { --activity-signal: light-dark(#527768, #80a994); }
+.bb-thread-activity > i:first-child,
+.bb-thread-activity[data-level="2"] > i:nth-child(2),
+.bb-thread-activity[data-level="3"] > i:nth-child(-n+3),
+.bb-thread-activity[data-level="4"] > i {
+  background: var(--activity-signal);
+}
+.bb-thread-activity[data-level="1"] > i:not(:first-child) { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .bb-thread-activity > i { transition: none; }
+}

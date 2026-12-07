@@ -9,6 +9,7 @@
     {"name": "session-files", "source": "./plugins/session-files"},
     {"name": "zones-review", "source": "./plugins/zones-review"},
     {"name": "gitlab-activity", "source": "./plugins/gitlab-activity"},
-    {"name": "engineering-team", "source": "./plugins/engineering-team"}
+    {"name": "engineering-team", "source": "./plugins/engineering-team"},
+    {"name": "thread-activity", "source": "./plugins/thread-activity"}
   ]
 }
