@@ -1,12 +1,17 @@
 {
   "name": "bb-plugin-thread-activity",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
-  "engines": { "bb": ">=0.50", "bbPluginSdk": ">=0.6.216" },
+  "engines": {
+    "bb": ">=0.50",
+    "bbPluginSdk": ">=0.6.216"
+  },
   "bb": {
     "name": "Активность чатов",
     "description": "Недавняя активность в строках боковой панели BB.",
-    "branding": { "icon": "Activity" },
+    "branding": {
+      "icon": "Activity"
+    },
     "server": "./server.ts",
     "app": "./app.tsx"
   },
@@ -19,5 +24,8 @@
   "scripts": {
     "check": "tsc --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test"
+  },
+  "dependencies": {
+    "zod": "^4.6.5"
   }
 }

@@ -1,31 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { definePluginApp, experimental_useSidebarThreads, useBbContext, useSidebarSplitLayout } from "@get-bb/plugin-sdk/app";
-import { rankActivity, retention } from "./activity.ts";
+import { definePluginApp, experimental_useRpcQuery, experimental_useSidebarThreads } from "@get-bb/plugin-sdk/app";
+import { activityIndicator, retention } from "./activity.ts";
+import { api } from "./contract.ts";
 import "./app.css";
 
-const storageKey = "bb-thread-activity:recent-visits-v1";
 const rowLink = "a[data-sidebar-thread-id]";
 const trailing = "[data-sidebar-thread-trailing]";
-type Activity = ReturnType<typeof rankActivity>;
-
-function readVisits(): Record<string, number> {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
-    if (value && typeof value === "object" && !Array.isArray(value)) {
-      return Object.fromEntries(Object.entries(value).filter(([id, time]) =>
-        /^thr_[\w-]+$/.test(id) && typeof time === "number" && Number.isFinite(time)));
-    }
-  } catch { /* Browser storage may be unavailable. */ }
-  return {};
-}
-
-function retainVisits(visits: Record<string, number>, now: number): Record<string, number> {
-  return Object.fromEntries(Object.entries(visits).filter(([, time]) => now - time < retention)
-    .sort(([, a], [, b]) => b - a).slice(0, 250));
-}
+type Activity = Map<string, NonNullable<ReturnType<typeof activityIndicator>>>;
 
 function decorate(getActivity: () => Activity) {
-  const rows = new Map<HTMLAnchorElement, { badge: HTMLElement; title?: string }>();
+  const rows = new Map<HTMLAnchorElement, { badge: HTMLElement; dots: HTMLElement; ready: HTMLElement; title?: string }>();
   let frame = 0;
   function remove(link: HTMLAnchorElement) {
     const item = rows.get(link);
@@ -48,22 +32,32 @@ function decorate(getActivity: () => Activity) {
         remove(link);
         const badge = document.createElement("span");
         badge.className = "bb-thread-activity";
+        const dots = document.createElement("span");
+        dots.className = "bb-thread-activity-count";
+        dots.setAttribute("aria-hidden", "true");
+        const ready = document.createElement("span");
+        ready.className = "bb-thread-activity-ready";
+        ready.setAttribute("aria-hidden", "true");
         badge.setAttribute("role", "img");
         for (let index = 1; index <= 4; index++) {
           const dot = document.createElement("i");
           dot.setAttribute("aria-hidden", "true");
-          badge.append(dot);
+          dots.append(dot);
         }
+        badge.append(dots, ready);
         target.prepend(badge);
-        item = { badge };
+        item = { badge, dots, ready };
         rows.set(link, item);
       }
-      if (item.badge.dataset.level !== String(value.level)) item.badge.dataset.level = String(value.level);
-      if (item.badge.getAttribute("aria-label") !== value.label) item.badge.setAttribute("aria-label", value.label);
+      item.dots.dataset.level = String(value.level);
+      item.dots.dataset.fresh = String(value.fresh);
+      item.ready.hidden = !value.ready;
+      const label = value.ready ? `${value.label} Ответ готов.` : value.label;
+      if (item.badge.getAttribute("aria-label") !== label) item.badge.setAttribute("aria-label", label);
       const title = link.getAttribute("title");
-      if (title !== value.label && (!title || title === item.title)) {
-        link.setAttribute("title", value.label);
-        item.title = value.label;
+      if (title !== label && (!title || title === item.title)) {
+        link.setAttribute("title", label);
+        item.title = label;
       }
     }
     for (const link of rows.keys()) if (!seen.has(link)) remove(link);
@@ -87,45 +81,39 @@ function decorate(getActivity: () => Activity) {
 
 function ThreadActivity() {
   const { threads } = experimental_useSidebarThreads();
-  const { threadId } = useBbContext();
-  const split = useSidebarSplitLayout();
-  const focused = split?.panes.find(pane => pane.isFocused);
-  const activeId = focused ? focused.threadId : threadId;
-  const [visits, setVisits] = useState(readVisits);
   const [now, setNow] = useState(Date.now);
+  const candidates = threads.filter(thread => !thread.isHidden && !thread.isArchived &&
+    now - (thread.experimental_statusChangedAt || thread.updatedAt) < retention);
+  const ids = candidates.map(thread => thread.id).sort().slice(0, 150);
+  const { data } = experimental_useRpcQuery({ contract: api, method: "activity", input: { ids }, enabled: ids.length > 0 });
   const activity = useRef<Activity>(new Map());
   const decoration = useRef<ReturnType<typeof decorate> | null>(null);
 
   useEffect(() => {
+    try { localStorage.removeItem("bb-thread-activity:recent-visits-v1"); } catch { /* Optional cleanup. */ }
     const tick = () => setNow(Date.now());
     const timer = window.setInterval(tick, 30_000);
     document.addEventListener("visibilitychange", tick);
-    const sync = (event: StorageEvent) => { if (event.key === storageKey) setVisits(readVisits()); };
-    window.addEventListener("storage", sync);
     decoration.current = decorate(() => activity.current);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
-      window.removeEventListener("storage", sync);
       decoration.current?.dispose();
       decoration.current = null;
     };
   }, []);
 
   useEffect(() => {
-    if (!activeId) return;
-    const timestamp = Date.now();
-    const next = retainVisits({ ...readVisits(), [activeId]: timestamp }, timestamp);
-    try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Keep visits for this window. */ }
-    setVisits(previous => retainVisits({ ...previous, ...next }, timestamp));
-    setNow(timestamp);
-  }, [activeId]);
-
-  useEffect(() => {
-    activity.current = rankActivity(threads.filter(thread => !thread.isHidden && !thread.isArchived)
-      .map(thread => [thread.id, Math.max(thread.updatedAt, visits[thread.id] ?? 0)] as const), now);
+    const measured: Activity = new Map();
+    for (const thread of threads) {
+      const messages = data?.[thread.id];
+      if (!messages || thread.isArchived || thread.isHidden) continue;
+      const indicator = activityIndicator(messages, now, thread.status === "idle");
+      if (indicator) measured.set(thread.id, indicator);
+    }
+    activity.current = measured;
     decoration.current?.refresh();
-  }, [threads, visits, now]);
+  }, [threads, data, now]);
   return null;
 }
 

@@ -1,22 +1,36 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { rankActivity, retention } from "./activity.ts";
+import { activityIndicator, day, retention, summarizeMessages } from "./activity.ts";
 
 const now = 1_900_000_000_000;
-const minute = 60_000;
+const message = (role: string, createdAt: number, turnId?: string, initiator = "user") =>
+  ({ kind: "conversation", role, createdAt, turnId, initiator });
 
-test("the newest chat gets four dots and recedes when another chat is opened", () => {
-  const first = ["first", now - minute] as const;
-  assert.equal(rankActivity([first], now).get("first")?.level, 4);
-  const ranked = rankActivity([first, ["new", now]], now);
-  assert.equal(ranked.get("new")?.level, 4);
-  assert.equal(ranked.get("first")?.level, 3);
+test("counts human messages and one final reply per completed turn", () => {
+  const messages = summarizeMessages([
+    message("user", now - 5),
+    message("assistant", now - 4, "completed"),
+    message("assistant", now - 3, "completed"),
+    message("user", now - 2, undefined, "system"),
+    message("assistant", now - 1, "running"),
+  ], new Set(["completed"]));
+  assert.deepEqual(messages, { timestamps: [now - 3, now - 5], replyAt: now - 3 });
+  assert.equal(activityIndicator(messages, now, true)?.ready, true);
+  assert.equal(activityIndicator(messages, now, false)?.ready, false);
 });
 
-test("time takes the same thread from green to grey and eventually hides it", () => {
-  const history = [["chat", now]] as const;
-  assert.equal(rankActivity(history, now + 15 * minute).get("chat")?.level, 3);
-  assert.equal(rankActivity(history, now + 120 * minute).get("chat")?.level, 2);
-  assert.equal(rankActivity(history, now + 1440 * minute).get("chat")?.level, 1);
-  assert.equal(rankActivity(history, now + retention).has("chat"), false);
+test("a new unanswered prompt clears readiness independently of activity", () => {
+  const messages = summarizeMessages([
+    message("user", now - 4), message("assistant", now - 3, "previous"), message("user", now),
+  ], new Set(["previous"]));
+  assert.equal(activityIndicator(messages, now, true)?.level, 3);
+  assert.equal(activityIndicator(messages, now, true)?.ready, false);
+});
+
+test("counts messages aged under one day and hides quiet threads after a week", () => {
+  const messages = { timestamps: [now, now - 1, now - day], replyAt: now };
+  assert.equal(activityIndicator(messages, now, true)?.level, 2);
+  assert.equal(activityIndicator(messages, now + day, true)?.fresh, false);
+  assert.equal(activityIndicator(messages, now + day, true)?.ready, false);
+  assert.equal(activityIndicator(messages, now + retention, true), null);
 });
