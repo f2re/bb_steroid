@@ -5,7 +5,7 @@ import {
   experimental_useProviders, experimental_useRpcQuery, useBbContext,
 } from "@get-bb/plugin-sdk/app";
 import { contract, providers, type Provider, type ProviderQuota, type QuotaWindow } from "./contract.ts";
-import { formatPercent, lowestRemaining } from "./quotas.ts";
+import { formatPercent, ringSummary } from "./quotas.ts";
 import { mountRail, railTarget, watchRailTarget } from "./rail.ts";
 import "./app.css";
 
@@ -54,11 +54,11 @@ function Ring({ provider, quota, hostName, loading }: {
   const agentId = quota?.agentId ?? provider.sources[0][1];
   const logo = directory.providers.find((agent) => agent.id === agentId) ??
     directory.providers.find((agent) => provider.sources.some(([, id]) => agent.id === id)) ?? { id: agentId };
-  const remaining = lowestRemaining(quota?.windows ?? []);
+  const { remaining, pool } = ringSummary(provider.id, quota?.windows ?? []);
   const stale = !!quota?.observedAt && Date.now() - quota.observedAt > 10 * 60_000;
   const status = quota?.status ?? (loading ? null : "error");
   const description = remaining !== null
-    ? `Осталось ${formatPercent(remaining)}${stale ? ", данные устарели" : ""}`
+    ? `${pool ? pool + " · " : ""}Осталось ${formatPercent(remaining)}${stale ? ", данные устарели" : ""}`
     : status && status !== "ready" ? statuses[status] : "Получаем лимиты…";
   const tone = status === "api_ready" ? "high" : status === "api_rejected" ? "low"
     : remaining === null || stale ? "unknown" : remaining <= 15 ? "low" : remaining <= 40 ? "medium" : "high";
@@ -107,6 +107,7 @@ function Ring({ provider, quota, hostName, loading }: {
         {remaining === null
           ? <p>{description}</p>
           : <>
+            {pool && <p>Кольцо · {pool} {formatPercent(remaining)}</p>}
             {stale && <p>Данные устарели.</p>}
             <ul>{quota?.windows.map((window) => <WindowDetail key={window.id} window={window} />)}</ul>
           </>}

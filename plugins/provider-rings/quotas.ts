@@ -14,6 +14,17 @@ export function lowestRemaining(windows: QuotaWindow[]): number | null {
   return windows.length ? Math.min(...windows.map(({ remaining }) => remaining)) : null;
 }
 
+export function ringSummary(providerId: Provider["id"], windows: QuotaWindow[]) {
+  // Antigravity reports separate pools. Show the Gemini pool on the dial.
+  const gemini = providerId === "antigravity"
+    ? windows.filter(window => /\bgemini\b/i.test(`${window.label} ${window.model ?? ""}`))
+    : [];
+  return {
+    remaining: lowestRemaining(gemini.length ? gemini : windows),
+    pool: gemini.length ? "Gemini" : null,
+  };
+}
+
 export function formatPercent(remaining: number): string {
   if (remaining > 0 && remaining < 1) return "<1%";
   return `${Math.floor(remaining)}%`;
