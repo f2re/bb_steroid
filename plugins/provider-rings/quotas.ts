@@ -15,10 +15,13 @@ export function lowestRemaining(windows: QuotaWindow[]): number | null {
 }
 
 export function ringSummary(providerId: Provider["id"], windows: QuotaWindow[]) {
-  // Antigravity reports separate pools. Show the Gemini pool on the dial.
   const gemini = providerId === "antigravity"
     ? windows.filter(window => /\bgemini\b/i.test(`${window.label} ${window.model ?? ""}`))
     : [];
+  const fiveHour = gemini.filter(window => window.kind === "five-hour");
+  if (fiveHour.length) {
+    return { remaining: lowestRemaining(fiveHour), pool: "Gemini · 5 часов" };
+  }
   return {
     remaining: lowestRemaining(gemini.length ? gemini : windows),
     pool: gemini.length ? "Gemini" : null,

@@ -1,10 +1,15 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { claudeHost, contract, providers, resourceList, resourceUsage, type Provider, type ProviderQuota } from "./contract.ts";
+import { claudeHost, contract, providers, QUOTA_REFRESH_MS, resourceList, resourceUsage, type Provider, type ProviderQuota } from "./contract.ts";
 import { normalizeQuota } from "./quotas.ts";
 
-const CACHE_MS = 55_000;
+const CLAUDE_PROBE_MS = 55_000;
+const REFRESH_POLL_MS = 5_000;
 const MAX_HOSTS = 24;
-type Snapshot = { hostName: string | null; providers: ProviderQuota[] };
+type CacheEntry = {
+  quotas: ProviderQuota[] | null;
+  refresh: Promise<ProviderQuota[]> | null;
+  expires: number;
+};
 
 function unavailable(provider: Provider, status: "unavailable" | "error" = "unavailable"): ProviderQuota {
   return { id: provider.id, agentId: provider.sources[0][1], status, observedAt: null, windows: [] };
@@ -13,7 +18,7 @@ function unavailable(provider: Provider, status: "unavailable" | "error" = "unav
 export default function plugin(bb: BbPluginApi) {
   const lifecycle = new AbortController();
   const host = bb.hosts.experimental_client({ contract: claudeHost });
-  const cache = new Map<string, { data: Promise<Snapshot>; expires: number }>();
+  const cache = new Map<string, CacheEntry>();
   const probes = new Map<string, { expires: number; result: Promise<typeof claudeHost.apiStatus.output._output> }>();
   bb.onDispose(() => {
     lifecycle.abort();
@@ -27,7 +32,7 @@ export default function plugin(bb: BbPluginApi) {
     if (current && current.expires > Date.now()) return current.result;
     const result = host.call("apiStatus", {}, { hostId, signal: probeSignal() }).catch(() => "none" as const);
     if (probes.size >= MAX_HOSTS && !probes.has(hostId)) probes.delete(probes.keys().next().value!);
-    probes.set(hostId, { expires: Date.now() + CACHE_MS, result });
+    probes.set(hostId, { expires: Date.now() + CLAUDE_PROBE_MS, result });
     return result;
   }
 
@@ -70,17 +75,31 @@ export default function plugin(bb: BbPluginApi) {
     return unavailable(provider, readFailed ? "error" : "unavailable");
   }
 
-  function readHost(hostId: string, hostName: string | null): Promise<Snapshot> {
-    const existing = cache.get(hostId);
-    if (existing && Date.now() < existing.expires) return existing.data;
+  async function readHost(hostId: string, hostName: string) {
+    const entry = cache.get(hostId) ?? { quotas: null, refresh: null, expires: 0 };
     cache.delete(hostId);
     if (cache.size >= MAX_HOSTS) cache.delete(cache.keys().next().value!);
-    const entry = { data: Promise.resolve<Snapshot>({ hostName, providers: [] }), expires: Infinity };
-    entry.data = Promise.all(providers.map((provider) => providerQuota(provider, hostId)))
-      .then((quotas) => ({ hostName, providers: quotas }))
-      .finally(() => { entry.expires = Date.now() + CACHE_MS; });
     cache.set(hostId, entry);
-    return entry.data;
+    if (!entry.refresh && Date.now() >= entry.expires) {
+      entry.refresh = Promise.all(providers.map((provider) =>
+        providerQuota(provider, hostId).catch(() => unavailable(provider, "error"))))
+        .then((quotas) => {
+          entry.quotas = quotas.map((quota) => {
+            const previous = entry.quotas?.find((item) => item.id === quota.id);
+            return quota.status === "error" && previous?.windows.length
+              ? { ...previous, status: "error" }
+              : quota;
+          });
+          entry.expires = Date.now() + QUOTA_REFRESH_MS;
+          entry.refresh = null;
+          return entry.quotas;
+        });
+    }
+    const quotas = entry.quotas ?? await entry.refresh!;
+    return {
+      hostName, providers: quotas, refreshing: entry.refresh !== null,
+      refreshAfterMs: entry.refresh ? REFRESH_POLL_MS : Math.max(0, entry.expires - Date.now()),
+    };
   }
 
   bb.rpc.register(contract, {
@@ -95,7 +114,10 @@ export default function plugin(bb: BbPluginApi) {
       } else {
         hostId = (await bb.sdk.system.config({ signal })).primaryHostId;
       }
-      if (!hostId) return { hostName: null, providers: providers.map((provider) => unavailable(provider)) };
+      if (!hostId) return {
+        hostName: null, providers: providers.map((provider) => unavailable(provider)),
+        refreshing: false, refreshAfterMs: QUOTA_REFRESH_MS,
+      };
       const host = await bb.sdk.hosts.get({ hostId, signal });
       return readHost(hostId, host.name);
     },

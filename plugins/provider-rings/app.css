@@ -63,6 +63,11 @@
   filter: drop-shadow(0 0 1.4px var(--quota-color));
 }
 
+.provider-rings-button[data-stale="true"] .provider-rings-arc,
+.provider-rings-popup ul[data-stale="true"] {
+  opacity: .55;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .provider-rings-arc { transition: stroke-dasharray 220ms ease, stroke 180ms ease; }
 }

@@ -1,9 +1,19 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 
+export const QUOTA_REFRESH_MS = 10 * 60_000;
+
 export const providers = [
   { id: "codex", name: "Codex", sources: [["provider-codex", "codex"]] },
-  { id: "antigravity", name: "Antigravity", sources: [["antigravity-plus", "antigravity-plus"], ["bb-antigravity-usage", "acp-antigravity"]] },
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    sources: [
+      ["antigravity-plus", "antigravity-plus"],
+      ["bb-antigravity-usage", "acp-antigravity"],
+      ["provider-acp", "acp-antigravity"],
+    ],
+  },
   { id: "claude", name: "Claude Code", sources: [["provider-claude-code", "claude-code"]] },
 ] as const;
 export type Provider = typeof providers[number];
@@ -63,6 +73,11 @@ export type ProviderQuota = z.infer<typeof providerQuota>;
 export const contract = defineRpcContract({
   quotas: {
     input: z.object({ threadId: z.string().min(1).max(160).nullable() }),
-    output: z.object({ hostName: z.string().nullable(), providers: z.array(providerQuota) }),
+    output: z.object({
+      hostName: z.string().nullable(),
+      providers: z.array(providerQuota),
+      refreshing: z.boolean(),
+      refreshAfterMs: z.number().nonnegative(),
+    }),
   },
 });

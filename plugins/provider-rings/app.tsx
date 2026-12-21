@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   definePluginApp, experimental_ProviderIcon as ProviderIcon,
   experimental_useProviders, experimental_useRpcQuery, useBbContext,
 } from "@get-bb/plugin-sdk/app";
-import { contract, providers, type Provider, type ProviderQuota, type QuotaWindow } from "./contract.ts";
+import { contract, providers, QUOTA_REFRESH_MS, type Provider, type ProviderQuota, type QuotaWindow } from "./contract.ts";
 import { formatPercent, ringSummary } from "./quotas.ts";
 import { mountRail, railTarget, watchRailTarget } from "./rail.ts";
 import "./app.css";
@@ -22,6 +22,15 @@ const statuses = {
 };
 const periods = { "five-hour": "5 часов", daily: "День", weekly: "Неделя" };
 const dateTime = new Intl.DateTimeFormat("ru", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function AntigravityIcon({ className }: { className?: string }) {
+  // Google Antigravity press assets, one-color icon.
+  return (
+    <svg width="1em" height="1em" viewBox="22 28 136 125" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z" />
+    </svg>
+  );
+}
 
 function resetText(value: string | null): string | null {
   const time = value ? Date.parse(value) : NaN;
@@ -44,8 +53,9 @@ function WindowDetail({ window }: { window: QuotaWindow }) {
   );
 }
 
-function Ring({ provider, quota, hostName, loading }: {
+function Ring({ provider, quota, hostName, loading, refreshing, refreshFailed, now }: {
   provider: Provider; quota: ProviderQuota | undefined; hostName: string | null; loading: boolean;
+  refreshing: boolean; refreshFailed: boolean; now: number;
 }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -55,10 +65,13 @@ function Ring({ provider, quota, hostName, loading }: {
   const logo = directory.providers.find((agent) => agent.id === agentId) ??
     directory.providers.find((agent) => provider.sources.some(([, id]) => agent.id === id)) ?? { id: agentId };
   const { remaining, pool } = ringSummary(provider.id, quota?.windows ?? []);
-  const stale = !!quota?.observedAt && Date.now() - quota.observedAt > 10 * 60_000;
+  const stale = quota?.observedAt != null && now - quota.observedAt >= QUOTA_REFRESH_MS;
   const status = quota?.status ?? (loading ? null : "error");
+  const updateFailed = refreshFailed || status === "error";
+  const updateNote = refreshing ? "Обновляется в фоне." : updateFailed ? "Не удалось обновить. Показаны последние данные."
+    : stale ? "Показаны последние данные." : null;
   const description = remaining !== null
-    ? `${pool ? pool + " · " : ""}Осталось ${formatPercent(remaining)}${stale ? ", данные устарели" : ""}`
+    ? `${pool ? pool + " · " : ""}Осталось ${formatPercent(remaining)}${updateNote ? ". " + updateNote : ""}`
     : status && status !== "ready" ? statuses[status] : "Получаем лимиты…";
   const tone = status === "api_ready" ? "high" : status === "api_rejected" ? "low"
     : remaining === null || stale ? "unknown" : remaining <= 15 ? "low" : remaining <= 40 ? "medium" : "high";
@@ -87,7 +100,7 @@ function Ring({ provider, quota, hostName, loading }: {
 
   return (
     <>
-      <button ref={button} type="button" className="provider-rings-button" data-tone={tone}
+      <button ref={button} type="button" className="provider-rings-button" data-tone={tone} data-stale={stale || undefined}
         aria-label={`${provider.name}, ${description}`} title={`${provider.name} · ${description}`} popoverTarget={id}>
         <svg viewBox="0 0 28 28" aria-hidden="true" className="provider-rings-dial">
           <circle className="provider-rings-track" cx="14" cy="14" r="11.3" />
@@ -108,8 +121,8 @@ function Ring({ provider, quota, hostName, loading }: {
           ? <p>{description}</p>
           : <>
             {pool && <p>Кольцо · {pool} {formatPercent(remaining)}</p>}
-            {stale && <p>Данные устарели.</p>}
-            <ul>{quota?.windows.map((window) => <WindowDetail key={window.id} window={window} />)}</ul>
+            {updateNote && <p>{updateNote}</p>}
+            <ul data-stale={stale || undefined}>{quota?.windows.map((window) => <WindowDetail key={window.id} window={window} />)}</ul>
           </>}
       </div>
     </>
@@ -118,27 +131,41 @@ function Ring({ provider, quota, hostName, loading }: {
 
 function Indicators() {
   const { threadId } = useBbContext();
-  const { data, isLoading, error, refetch } = experimental_useRpcQuery({
+  const { data, isLoading, isFetching, error, refetch } = experimental_useRpcQuery({
     contract, method: "quotas", input: { threadId },
   });
+  const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
+    if (isFetching) return;
+    const delay = error ? QUOTA_REFRESH_MS : data?.refreshAfterMs ?? QUOTA_REFRESH_MS;
+    const due = Date.now() + delay;
     const refresh = () => {
-      if (document.visibilityState === "visible") void refetch().catch(() => {});
+      if (document.visibilityState === "visible" && Date.now() >= due) void refetch();
     };
-    const timer = window.setInterval(refresh, 60_000);
+    const timer = window.setTimeout(refresh, delay);
     document.addEventListener("visibilitychange", refresh);
     return () => {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [refetch]);
+  }, [data, error, isFetching, refetch]);
+
+  useEffect(() => {
+    const next = Math.min(...(data?.providers ?? [])
+      .flatMap(({ observedAt }) => observedAt === null ? [] : [observedAt + QUOTA_REFRESH_MS])
+      .filter((deadline) => deadline > now));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [data, now]);
 
   return (
     <div className="provider-rings" role="group" aria-label="Остатки лимитов">
       {providers.map((provider) => (
-        <Ring key={provider.id} provider={provider} quota={error ? undefined : data?.providers.find(({ id }) => id === provider.id)}
-          hostName={data?.hostName ?? null} loading={isLoading} />
+        <Ring key={provider.id} provider={provider} quota={data?.providers.find(({ id }) => id === provider.id)}
+          hostName={data?.hostName ?? null} loading={isLoading} refreshing={isFetching || (!error && !!data?.refreshing)}
+          refreshFailed={!!error} now={now} />
       ))}
     </div>
   );
@@ -150,6 +177,7 @@ function RailOverlay() {
 }
 
 export default definePluginApp((app) => {
+  app.slots.experimental_providerIcon({ providerKind: "agent", providerId: "acp-antigravity", icon: AntigravityIcon });
   app.contentScripts.register({ id: "provider-rail", mount: mountRail });
   app.slots.experimental_appOverlay({ id: "provider-rings", component: RailOverlay });
 });
